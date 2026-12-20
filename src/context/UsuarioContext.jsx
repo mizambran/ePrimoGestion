@@ -3,7 +3,7 @@ import { createContext, useState } from "react";
 
 
 export const UsuarioContext = createContext()
-const UsuarioProvider = ({childen}) => {
+const UsuarioProvider = ({children}) => {
     
     const [usuario, setUsuario] = useState(null)
     // true en desarrollo , cambiar antes de desplegar
@@ -17,7 +17,7 @@ const UsuarioProvider = ({childen}) => {
             setLogueado
         }}
         >
-            {childen}
+            {children}
         </UsuarioContext.Provider>
     )
 }
