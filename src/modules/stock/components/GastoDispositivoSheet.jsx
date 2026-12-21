@@ -1,16 +1,18 @@
 /**
  * ============================================================================
  * ARCHIVO: src/modules/stock/components/GastoDispositivoSheet.jsx
- * DESCRIPCIÓN: Modal deslizable para cargar gastos de reacondicionamiento
- * (repuestos, batería, módulo, servicio técnico) vinculados a un IMEI, o
- * gastos operativos generales imputados al Plan de Cuentas.
+ * DESCRIPCIÓN: Panel para cargar gastos. Tiene dos modos:
+ * - modo "equipo": repuestos, batería, módulo o mano de obra de un celular
+ *   puntual (se suma a su costo y a su trazabilidad por IMEI).
+ * - modo "general": gastos del negocio (alquiler, publicidad, fletes,
+ *   servicios...) que impactan en el Estado de Resultados.
  * ============================================================================
  */
 
 import { useState, useEffect } from 'react';
-import Swal from 'sweetalert2';
 import { PanelDeslizable } from '../../shared/components/PanelDeslizable';
 import { obtenerFechaHoy } from '../../shared/services/baseDatosLocalService';
+import { alertaTema } from '../../shared/utils/alertas';
 import {
   registrarGastoDispositivo,
   obtenerPlanCuentas
@@ -19,43 +21,46 @@ import {
 export const GastoDispositivoSheet = ({
   abierto,
   alCerrar,
-  articulos,
-  articuloPreseleccionadoId,
-  alGuardarExito
+  modo = 'equipo', // 'equipo' | 'general'
+  articulos = [],
+  articuloPreseleccionadoId = '',
+  alGuardarExito = () => {}
 }) => {
-  const cuentas = obtenerPlanCuentas();
+  const esGeneral = modo === 'general';
+
+  // Solo se ofrecen cuentas de gasto (no cuentas de ventas o costo de mercadería)
+  const cuentasGasto = obtenerPlanCuentas().filter((c) => c.tipo === 'Gasto');
+  const cuentaInicial = esGeneral ? '5.2.04' : '5.2.01';
 
   const [formulario, setFormulario] = useState({
     articuloId: '',
     concepto: '',
     monto: '',
-    cuentaCodigo: '5.2.01',
+    cuentaCodigo: cuentaInicial,
     fecha: obtenerFechaHoy()
   });
 
   useEffect(() => {
     setFormulario({
-      articuloId: articuloPreseleccionadoId || '',
+      articuloId: esGeneral ? '' : articuloPreseleccionadoId || '',
       concepto: '',
       monto: '',
-      cuentaCodigo: articuloPreseleccionadoId ? '5.2.01' : '5.2.02',
+      cuentaCodigo: cuentaInicial,
       fecha: obtenerFechaHoy()
     });
-  }, [articuloPreseleccionadoId, abierto]);
+  }, [articuloPreseleccionadoId, abierto, esGeneral, cuentaInicial]);
 
   const manejarEnvio = (e) => {
     e.preventDefault();
     registrarGastoDispositivo(formulario);
-    Swal.fire({
-      title: 'Gasto registrado',
-      text: formulario.articuloId
-        ? 'El costo se sumó a la trazabilidad del dispositivo.'
-        : 'Gasto operativo cargado en resultados.',
+    alertaTema({
+      title: 'Gasto guardado',
+      text: esGeneral
+        ? 'Ya figura en el Estado de Resultados.'
+        : 'Se sumó al costo y a la trazabilidad del equipo.',
       icon: 'success',
       timer: 1400,
-      showConfirmButton: false,
-      background: '#140e22',
-      color: '#f4f4f6'
+      showConfirmButton: false
     });
     alGuardarExito();
     alCerrar();
@@ -65,52 +70,59 @@ export const GastoDispositivoSheet = ({
     <PanelDeslizable
       abierto={abierto}
       alCerrar={alCerrar}
-      titulo="Registrar Gasto / Repuesto"
-      subtitulo="Asociá el costo a un celular por IMEI o cargalo como gasto general"
+      titulo={esGeneral ? 'Gasto del negocio' : 'Gasto de un equipo'}
+      subtitulo={
+        esGeneral
+          ? 'Alquiler, publicidad, fletes, servicios...'
+          : 'Repuestos, batería, módulo o mano de obra'
+      }
       anchoMaximo="max-w-lg"
     >
       <form onSubmit={manejarEnvio} className="space-y-4">
-        <div>
-          <label className="block text-xs text-[#8e89a3] mb-1">
-            Dispositivo (dejar vacío para gasto general del local)
-          </label>
-          <select
-            value={formulario.articuloId}
-            onChange={(e) =>
-              setFormulario({ ...formulario, articuloId: e.target.value })
-            }
-            className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-          >
-            <option value="">-- Gasto General (Sin equipo asociado) --</option>
-            {articulos
-              .filter((a) => a.estado !== 'Vendido')
-              .map((art) => (
-                <option key={art.id} value={art.id}>
-                  {art.modelo} · IMEI {art.imei} ({art.estado})
-                </option>
-              ))}
-          </select>
-        </div>
+        {!esGeneral && (
+          <div>
+            <label className="etiqueta">Equipo</label>
+            <select
+              value={formulario.articuloId}
+              onChange={(e) =>
+                setFormulario({ ...formulario, articuloId: e.target.value })
+              }
+              required
+              className="campo"
+            >
+              <option value="">Elegí un equipo</option>
+              {articulos
+                .filter((a) => a.estado !== 'Vendido')
+                .map((art) => (
+                  <option key={art.id} value={art.id}>
+                    {art.modelo} · IMEI {art.imei} ({art.estado})
+                  </option>
+                ))}
+            </select>
+          </div>
+        )}
 
         <div>
-          <label className="block text-xs text-[#8e89a3] mb-1">
-            Concepto del Gasto
-          </label>
+          <label className="etiqueta">Concepto</label>
           <input
             type="text"
             value={formulario.concepto}
             onChange={(e) =>
               setFormulario({ ...formulario, concepto: e.target.value })
             }
-            placeholder="Ej: Cambio módulo OLED + sellado, Batería, Publicidad..."
+            placeholder={
+              esGeneral
+                ? 'Ej: Alquiler del local, campaña de Instagram'
+                : 'Ej: Cambio de módulo y sellado'
+            }
             required
-            className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+            className="campo"
           />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs text-[#8e89a3] mb-1">Monto ($)</label>
+            <label className="etiqueta">Monto ($)</label>
             <input
               type="number"
               min="1"
@@ -119,12 +131,12 @@ export const GastoDispositivoSheet = ({
                 setFormulario({ ...formulario, monto: e.target.value })
               }
               required
-              className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+              className="campo"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-[#8e89a3] mb-1">Fecha</label>
+            <label className="etiqueta">Fecha</label>
             <input
               type="date"
               value={formulario.fecha}
@@ -132,35 +144,30 @@ export const GastoDispositivoSheet = ({
                 setFormulario({ ...formulario, fecha: e.target.value })
               }
               required
-              className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+              className="campo"
             />
           </div>
         </div>
 
         <div>
-          <label className="block text-xs text-[#8e89a3] mb-1">
-            Cuenta Contable Imputada
-          </label>
+          <label className="etiqueta">Categoría</label>
           <select
             value={formulario.cuentaCodigo}
             onChange={(e) =>
               setFormulario({ ...formulario, cuentaCodigo: e.target.value })
             }
-            className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+            className="campo"
           >
-            {cuentas.map((c) => (
+            {cuentasGasto.map((c) => (
               <option key={c.codigo} value={c.codigo}>
-                {c.codigo} · {c.nombre}
+                {c.nombre}
               </option>
             ))}
           </select>
         </div>
 
-        <button
-          type="submit"
-          className="w-full bg-[#8b5cf6] hover:bg-[#7c3aed] text-white font-semibold py-3 rounded-xl text-sm transition cursor-pointer"
-        >
-          Guardar Gasto
+        <button type="submit" className="btn btn-primario w-full py-3">
+          Guardar gasto
         </button>
       </form>
     </PanelDeslizable>

@@ -1,59 +1,65 @@
 /**
  * ============================================================================
  * ARCHIVO: src/modules/ventas/components/ListaComprobantesVenta.jsx
- * DESCRIPCIÓN: Historial de comprobantes de venta emitidos. Permite:
- * - Filtrar por tipo (Facturas, Notas de Crédito, Recibos, Permutas).
- * - Abrir la vista imprimible de cualquier comprobante.
- * - Emitir una Nota de Crédito vinculada a una factura (con opción de
- *   reingresar el dispositivo al stock disponible).
- * - Emitir un Recibo manual de cobro.
+ * DESCRIPCIÓN: Historial de comprobantes emitidos (facturas, notas de crédito
+ * y recibos) con buscador y filtros. Al tocar uno se abre su detalle con las
+ * acciones: ver o imprimir y, en las facturas, emitir una nota de crédito
+ * (con opción de reingresar el equipo al stock).
  * ============================================================================
  */
 
 import { useState, useMemo } from 'react';
-import Swal from 'sweetalert2';
-import {
-  Search,
-  Printer,
-  FileMinus2,
-  Receipt,
-  ArrowLeftRight
-} from 'lucide-react';
+import { Search, ChevronRight, Printer, FileMinus2 } from 'lucide-react';
 import {
   formatearMoneda,
   obtenerBaseLocal
 } from '../../shared/services/baseDatosLocalService';
 import { PanelDeslizable } from '../../shared/components/PanelDeslizable';
+import { Segmentado } from '../../shared/components/Segmentado';
+import { alertaTema } from '../../shared/utils/alertas';
 import {
   construirVistaComprobante,
-  emitirNotaCredito,
-  emitirReciboManual
+  emitirNotaCredito
 } from '../services/ventasService';
+
+const FILTROS = [
+  { id: 'TODOS', etiqueta: 'Todos' },
+  { id: 'FACTURAS', etiqueta: 'Facturas' },
+  { id: 'NC', etiqueta: 'Notas de crédito' },
+  { id: 'RECIBOS', etiqueta: 'Recibos' },
+  { id: 'PERMUTAS', etiqueta: 'Con permuta' }
+];
+
+const PASO = 20;
+
+// Estados que vale la pena mostrar en la lista (los "normales" no se muestran)
+const ESTADOS_DESTACADOS = {
+  'Saldo Pendiente': 'text-alerta',
+  'Anulada por NC': 'text-negativo'
+};
+
+const Dato = ({ etiqueta, valor }) => (
+  <div className="flex justify-between gap-3 text-sm">
+    <span className="text-suave">{etiqueta}</span>
+    <span className="text-texto text-right">{valor}</span>
+  </div>
+);
 
 export const ListaComprobantesVenta = ({
   comprobantes,
-  clientes,
   alVerComprobante,
   alActualizarDatos
 }) => {
   const [busqueda, setBusqueda] = useState('');
   const [filtroTipo, setFiltroTipo] = useState('TODOS');
+  const [visibles, setVisibles] = useState(PASO);
 
-  // Estados para modal de Nota de Crédito
+  const [detalle, setDetalle] = useState(null); // comprobante seleccionado
   const [facturaParaNc, setFacturaParaNc] = useState(null);
   const [ncForm, setNcForm] = useState({
     motivo: '',
     importe: 0,
     reingresarStock: true
-  });
-
-  // Estados para modal de Recibo Manual
-  const [sheetReciboAbierto, setSheetReciboAbierto] = useState(false);
-  const [reciboForm, setReciboForm] = useState({
-    clienteId: clientes[1]?.id || 'C02',
-    importe: '',
-    medioPago: 'Transferencia',
-    concepto: 'Cobro a cuenta de saldo'
   });
 
   const comprobantesFiltrados = useMemo(() => {
@@ -75,10 +81,26 @@ export const ListaComprobantesVenta = ({
     });
   }, [comprobantes, busqueda, filtroTipo]);
 
-  const abrirModalNotaCredito = (factura) => {
+  const cambiarFiltro = (nuevo) => {
+    setFiltroTipo(nuevo);
+    setVisibles(PASO);
+  };
+
+  const cambiarBusqueda = (texto) => {
+    setBusqueda(texto);
+    setVisibles(PASO);
+  };
+
+  const verEImprimir = (comp) => {
+    setDetalle(null);
+    alVerComprobante(construirVistaComprobante(comp, obtenerBaseLocal()));
+  };
+
+  const abrirNotaCredito = (factura) => {
+    setDetalle(null);
     setFacturaParaNc(factura);
     setNcForm({
-      motivo: `Devolución / Anulación s/ ${factura.numero}`,
+      motivo: `Devolución o anulación s/ ${factura.numero}`,
       importe: Number(factura.totalComprobante),
       reingresarStock: Boolean(factura.articuloId)
     });
@@ -87,7 +109,7 @@ export const ListaComprobantesVenta = ({
   const manejarCrearNotaCredito = (e) => {
     e.preventDefault();
     try {
-      const res = emitirNotaCredito({
+      const resultado = emitirNotaCredito({
         ventaOriginalId: facturaParaNc.id,
         motivo: ncForm.motivo,
         importe: ncForm.importe,
@@ -95,174 +117,162 @@ export const ListaComprobantesVenta = ({
       });
       setFacturaParaNc(null);
       alActualizarDatos();
-      alVerComprobante(res.comprobanteVisual);
+      alVerComprobante(resultado.comprobanteVisual);
     } catch (error) {
-      Swal.fire({
-        title: 'Error',
-        text: error.message,
-        icon: 'error',
-        background: '#140e22',
-        color: '#f4f4f6'
-      });
+      alertaTema({ title: 'No se pudo emitir', text: error.message, icon: 'error' });
     }
   };
 
-  const manejarCrearRecibo = (e) => {
-    e.preventDefault();
-    const res = emitirReciboManual(reciboForm);
-    setSheetReciboAbierto(false);
-    setReciboForm({
-      clienteId: clientes[1]?.id || 'C02',
-      importe: '',
-      medioPago: 'Transferencia',
-      concepto: 'Cobro a cuenta de saldo'
-    });
-    alActualizarDatos();
-    alVerComprobante(res.comprobanteVisual);
-  };
+  const esFactura = detalle?.tipoComprobante.startsWith('Factura');
+  const puedeAnularse = esFactura && detalle?.estado !== 'Anulada por NC';
 
   return (
     <div className="space-y-4">
-      {/* Barra de búsqueda y botón emitir recibo */}
-      <div className="flex flex-col sm:flex-row gap-2.5">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-[#8e89a3] absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={busqueda}
-            onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar por N° comprobante, cliente o equipo..."
-            className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-[#8e89a3] outline-none"
-          />
+      <div className="relative">
+        <Search className="size-4 text-suave absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <input
+          type="text"
+          value={busqueda}
+          onChange={(e) => cambiarBusqueda(e.target.value)}
+          placeholder="Buscar por número, cliente o equipo"
+          className="campo pl-10"
+        />
+      </div>
+
+      <Segmentado opciones={FILTROS} valor={filtroTipo} alCambiar={cambiarFiltro} />
+
+      {comprobantesFiltrados.length === 0 ? (
+        <div className="tarjeta p-8 text-center text-sm text-suave">
+          No hay comprobantes para mostrar. Probá con otra búsqueda o tocá &quot;Nueva
+          venta&quot;.
         </div>
+      ) : (
+        <div className="tarjeta divide-y divide-linea overflow-hidden">
+          {comprobantesFiltrados.slice(0, visibles).map((comp) => {
+            const esNc = comp.tipoComprobante.startsWith('Nota de Crédito');
+            const claseEstado = ESTADOS_DESTACADOS[comp.estado];
 
-        <button
-          type="button"
-          onClick={() => setSheetReciboAbierto(true)}
-          className="inline-flex items-center justify-center gap-1.5 bg-[#34d399]/15 hover:bg-[#34d399]/25 text-[#34d399] border border-[#34d399]/30 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer"
-        >
-          <Receipt className="w-4 h-4" />
-          <span>+ Emitir Recibo</span>
-        </button>
-      </div>
-
-      {/* Filtros por tipo de comprobante */}
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        {[
-          { id: 'TODOS', etiqueta: 'Todos' },
-          { id: 'FACTURAS', etiqueta: 'Facturas' },
-          { id: 'NC', etiqueta: 'Notas de Crédito' },
-          { id: 'RECIBOS', etiqueta: 'Recibos' },
-          { id: 'PERMUTAS', etiqueta: 'Con Permuta' }
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setFiltroTipo(tab.id)}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-              filtroTipo === tab.id
-                ? 'bg-[#8b5cf6] text-white'
-                : 'bg-[#140e22] text-[#8e89a3] border border-white/10 hover:text-white'
-            }`}
-          >
-            {tab.etiqueta}
-          </button>
-        ))}
-      </div>
-
-      {/* Listado de comprobantes */}
-      <div className="bg-[#140e22] border border-white/10 rounded-2xl divide-y divide-white/10 overflow-hidden">
-        {comprobantesFiltrados.map((comp) => {
-          const esNc = comp.tipoComprobante.startsWith('Nota de Crédito');
-          const esRecibo = comp.tipoComprobante === 'Recibo';
-
-          return (
-            <div key={comp.id} className="p-4 space-y-2.5 hover:bg-[#1c1430]/40 transition">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                        esNc
-                          ? 'bg-rose-500/15 text-rose-400'
-                          : esRecibo
-                          ? 'bg-emerald-500/15 text-[#34d399]'
-                          : 'bg-[#8b5cf6]/15 text-[#8b5cf6]'
-                      }`}
-                    >
-                      {comp.tipoComprobante}
-                    </span>
-                    <span className="text-xs font-mono font-bold text-[#f4f4f6]">
-                      {comp.numero}
-                    </span>
-                    {comp.permuta && (
-                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-400 font-semibold">
-                        <ArrowLeftRight className="w-2.5 h-2.5" />
-                        Permuta ({formatearMoneda(comp.permuta.valorToma)})
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="text-sm font-semibold text-[#f4f4f6] mt-1">
+            return (
+              <button
+                key={comp.id}
+                type="button"
+                onClick={() => setDetalle(comp)}
+                className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-campo transition cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <div className="font-medium text-texto truncate">
                     {comp.clienteNombre}
                   </div>
-                  <div className="text-xs text-[#8e89a3]">
-                    {comp.equipoModelo} · {comp.fecha} · {comp.medioPago}
+                  <div className="text-sm text-suave truncate">
+                    {comp.tipoComprobante} {comp.numero} · {comp.fecha}
+                    {comp.permuta && ' · Permuta'}
                   </div>
                 </div>
 
-                <div className="text-right shrink-0">
-                  <div
-                    className={`text-sm font-extrabold ${
-                      esNc ? 'text-rose-400' : 'text-[#34d399]'
-                    }`}
-                  >
-                    {formatearMoneda(comp.totalNetoCobrar)}
-                  </div>
-                  <span className="text-[11px] text-[#8e89a3]">{comp.estado}</span>
-                </div>
-              </div>
-
-              {/* Acciones sobre el comprobante */}
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    alVerComprobante(
-                      construirVistaComprobante(comp, obtenerBaseLocal())
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1c1430] hover:bg-[#271d42] border border-white/10 text-xs font-medium text-[#f4f4f6] transition cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5 text-[#8b5cf6]" />
-                  <span>Ver / Imprimir</span>
-                </button>
-
-                {comp.tipoComprobante.startsWith('Factura') &&
-                  comp.estado !== 'Anulada por NC' && (
-                    <button
-                      type="button"
-                      onClick={() => abrirModalNotaCredito(comp)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1c1430] hover:bg-[#271d42] border border-white/10 text-xs font-medium text-rose-400 transition cursor-pointer"
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="text-right">
+                    <div
+                      className={`font-semibold ${
+                        esNc ? 'text-negativo' : 'text-texto'
+                      }`}
                     >
-                      <FileMinus2 className="w-3.5 h-3.5" />
-                      <span>Nota Crédito</span>
-                    </button>
-                  )}
+                      {formatearMoneda(comp.totalNetoCobrar)}
+                    </div>
+                    {claseEstado && (
+                      <div className={`text-sm ${claseEstado}`}>{comp.estado}</div>
+                    )}
+                  </div>
+                  <ChevronRight className="size-4 text-suave" />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {comprobantesFiltrados.length > visibles && (
+        <button
+          type="button"
+          onClick={() => setVisibles((n) => n + PASO)}
+          className="btn btn-suave w-full"
+        >
+          Ver más ({comprobantesFiltrados.length - visibles} restantes)
+        </button>
+      )}
+
+      {/* DETALLE DEL COMPROBANTE */}
+      <PanelDeslizable
+        abierto={Boolean(detalle)}
+        alCerrar={() => setDetalle(null)}
+        titulo={detalle ? `${detalle.tipoComprobante} ${detalle.numero}` : ''}
+        subtitulo={detalle ? detalle.clienteNombre : ''}
+        anchoMaximo="max-w-lg"
+      >
+        {detalle && (
+          <div className="space-y-4">
+            <div className="tarjeta p-4 space-y-2">
+              <Dato etiqueta="Fecha" valor={detalle.fecha} />
+              <Dato etiqueta="Detalle" valor={detalle.equipoModelo} />
+              <Dato etiqueta="Forma de pago" valor={detalle.medioPago} />
+              {detalle.permuta && (
+                <Dato
+                  etiqueta="Permuta"
+                  valor={`${detalle.permuta.modelo} (${formatearMoneda(
+                    detalle.permuta.valorToma
+                  )})`}
+                />
+              )}
+              {Array.isArray(detalle.cuotas) && detalle.cuotas.length > 0 && (
+                <Dato
+                  etiqueta="Cuotas pagas"
+                  valor={`${detalle.cuotas.filter((c) => c.pagada).length} de ${
+                    detalle.cuotas.length
+                  }`}
+                />
+              )}
+              <Dato etiqueta="Estado" valor={detalle.estado} />
+
+              <div className="flex justify-between items-baseline pt-2 border-t border-linea">
+                <span className="font-semibold text-texto">Total</span>
+                <span className="text-xl font-semibold text-texto">
+                  {formatearMoneda(detalle.totalNetoCobrar)}
+                </span>
               </div>
             </div>
-          );
-        })}
-      </div>
 
-      {/* PANEL DESLIZABLE: EMITIR NOTA DE CRÉDITO */}
+            <div className={`grid gap-3 ${puedeAnularse ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              <button
+                type="button"
+                onClick={() => verEImprimir(detalle)}
+                className="btn btn-primario"
+              >
+                <Printer className="size-4" />
+                <span>Ver e imprimir</span>
+              </button>
+
+              {puedeAnularse && (
+                <button
+                  type="button"
+                  onClick={() => abrirNotaCredito(detalle)}
+                  className="btn btn-suave"
+                >
+                  <FileMinus2 className="size-4" />
+                  <span>Nota de crédito</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </PanelDeslizable>
+
+      {/* NOTA DE CRÉDITO */}
       <PanelDeslizable
         abierto={Boolean(facturaParaNc)}
         alCerrar={() => setFacturaParaNc(null)}
-        titulo="Emitir Nota de Crédito"
+        titulo="Nota de crédito"
         subtitulo={
           facturaParaNc
-            ? `Asociada a ${facturaParaNc.tipoComprobante} ${facturaParaNc.numero} · ${facturaParaNc.clienteNombre}`
+            ? `Sobre ${facturaParaNc.tipoComprobante} ${facturaParaNc.numero} · ${facturaParaNc.clienteNombre}`
             : ''
         }
         anchoMaximo="max-w-lg"
@@ -270,22 +280,18 @@ export const ListaComprobantesVenta = ({
         {facturaParaNc && (
           <form onSubmit={manejarCrearNotaCredito} className="space-y-4">
             <div>
-              <label className="block text-xs text-[#8e89a3] mb-1">
-                Motivo de la Nota de Crédito
-              </label>
+              <label className="etiqueta">Motivo</label>
               <input
                 type="text"
                 value={ncForm.motivo}
                 onChange={(e) => setNcForm({ ...ncForm, motivo: e.target.value })}
                 required
-                className="w-full bg-[#140e22] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                className="campo"
               />
             </div>
 
             <div>
-              <label className="block text-xs text-[#8e89a3] mb-1">
-                Importe a Acreditar ($)
-              </label>
+              <label className="etiqueta">Importe a acreditar ($)</label>
               <input
                 type="number"
                 min="1"
@@ -293,114 +299,32 @@ export const ListaComprobantesVenta = ({
                 value={ncForm.importe}
                 onChange={(e) => setNcForm({ ...ncForm, importe: e.target.value })}
                 required
-                className="w-full bg-[#140e22] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                className="campo"
               />
             </div>
 
             {facturaParaNc.articuloId && (
-              <label className="flex items-center gap-2.5 bg-[#1c1430] p-3 rounded-xl border border-white/10 text-xs text-[#f4f4f6] cursor-pointer">
+              <label className="tarjeta p-3.5 flex items-center gap-3 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={ncForm.reingresarStock}
                   onChange={(e) =>
                     setNcForm({ ...ncForm, reingresarStock: e.target.checked })
                   }
-                  className="w-4 h-4 accent-[#8b5cf6]"
+                  className="size-4 accent-marca"
                 />
-                <span>
-                  Reingresar el equipo (IMEI {facturaParaNc.equipoImei}) al Stock como{' '}
-                  <strong>Disponible</strong>
+                <span className="text-sm text-texto">
+                  Devolver el equipo (IMEI {facturaParaNc.equipoImei}) al stock como
+                  disponible
                 </span>
               </label>
             )}
 
-            <button
-              type="submit"
-              className="w-full bg-rose-500 hover:bg-rose-600 text-white font-bold py-3 rounded-xl text-sm transition cursor-pointer"
-            >
-              Generar Nota de Crédito
+            <button type="submit" className="btn btn-primario w-full py-3">
+              Emitir nota de crédito
             </button>
           </form>
         )}
-      </PanelDeslizable>
-
-      {/* PANEL DESLIZABLE: EMITIR RECIBO MANUAL */}
-      <PanelDeslizable
-        abierto={sheetReciboAbierto}
-        alCerrar={() => setSheetReciboAbierto(false)}
-        titulo="Emitir Recibo de Cobro"
-        subtitulo="Generá un comprobante oficial de ingreso de dinero"
-        anchoMaximo="max-w-lg"
-      >
-        <form onSubmit={manejarCrearRecibo} className="space-y-4">
-          <div>
-            <label className="block text-xs text-[#8e89a3] mb-1">Cliente</label>
-            <select
-              value={reciboForm.clienteId}
-              onChange={(e) =>
-                setReciboForm({ ...reciboForm, clienteId: e.target.value })
-              }
-              className="w-full bg-[#140e22] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-            >
-              {clientes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.nombre}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs text-[#8e89a3] mb-1">Importe ($)</label>
-              <input
-                type="number"
-                min="1"
-                value={reciboForm.importe}
-                onChange={(e) =>
-                  setReciboForm({ ...reciboForm, importe: e.target.value })
-                }
-                required
-                className="w-full bg-[#140e22] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-[#8e89a3] mb-1">Medio de Cobro</label>
-              <select
-                value={reciboForm.medioPago}
-                onChange={(e) =>
-                  setReciboForm({ ...reciboForm, medioPago: e.target.value })
-                }
-                className="w-full bg-[#140e22] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-              >
-                <option value="Efectivo">Efectivo</option>
-                <option value="Transferencia">Transferencia</option>
-                <option value="Cheque">Cheque</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs text-[#8e89a3] mb-1">Concepto</label>
-            <input
-              type="text"
-              value={reciboForm.concepto}
-              onChange={(e) =>
-                setReciboForm({ ...reciboForm, concepto: e.target.value })
-              }
-              required
-              className="w-full bg-[#140e22] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-            />
-          </div>
-
-          <button
-            type="submit"
-            className="w-full bg-[#34d399] hover:bg-emerald-500 text-[#0c0814] font-bold py-3 rounded-xl text-sm transition cursor-pointer"
-          >
-            Confirmar y Ver Recibo
-          </button>
-        </form>
       </PanelDeslizable>
     </div>
   );

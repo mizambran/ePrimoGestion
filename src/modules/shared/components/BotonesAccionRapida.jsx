@@ -1,9 +1,9 @@
 /**
  * ============================================================================
  * ARCHIVO: src/modules/shared/components/BotonesAccionRapida.jsx
- * DESCRIPCIÓN: Botón flotante (FAB) ubicado sobre la barra inferior.
- * Despliega un menú rápido para iniciar operaciones frecuentes (Venta,
- * Compra, Alta de equipo, Importar Excel, Gasto de taller u Orden de Pago).
+ * DESCRIPCIÓN: Botón flotante (+) con todas las acciones de carga agrupadas
+ * por tema. Es el único lugar donde se ofrecen "cosas para cargar", así las
+ * pantallas de cada módulo quedan limpias.
  * ============================================================================
  */
 
@@ -14,115 +14,154 @@ import {
   ChevronRight,
   ShoppingCart,
   FilePlus2,
+  Banknote,
   Smartphone,
   FileSpreadsheet,
   Wrench,
-  Banknote
+  Receipt
 } from 'lucide-react';
 import { PanelDeslizable } from './PanelDeslizable';
+import { GastoDispositivoSheet } from '../../stock/components/GastoDispositivoSheet';
 
 export const BotonesAccionRapida = () => {
   const [menuAbierto, setMenuAbierto] = useState(false);
+  const [gastoNegocioAbierto, setGastoNegocioAbierto] = useState(false);
   const navegar = useNavigate();
 
-  // Navega a la ruta correspondiente pasando el modal/acción inicial por state
-  const ejecutarAccesoDirecto = (ruta, accionInicial = null) => {
+  // Navega a la pantalla correspondiente indicando qué panel abrir
+  const ir = (ruta, accionInicial) => {
     setMenuAbierto(false);
     navegar(ruta, { state: { accionInicial, timestamp: Date.now() } });
   };
 
-  const ACCIONES = [
+  const GRUPOS = [
     {
-      titulo: 'Nueva Venta / Factura',
-      detalle: 'Registrar venta, permuta o cuenta corriente',
-      icono: ShoppingCart,
-      color: 'text-[#34d399]',
-      accion: () => ejecutarAccesoDirecto('/ventas', 'nueva-venta')
+      titulo: 'Vender y cobrar',
+      acciones: [
+        {
+          titulo: 'Nueva venta',
+          detalle: 'Factura, permuta o cuenta corriente',
+          icono: ShoppingCart,
+          ejecutar: () => ir('/ventas', 'nueva-venta')
+        }
+      ]
     },
     {
-      titulo: 'Cargar Factura de Compra',
-      detalle: 'Ingreso de stock con neto, IVA e ítems libres',
-      icono: FilePlus2,
-      color: 'text-[#8b5cf6]',
-      accion: () => ejecutarAccesoDirecto('/compras', 'nueva-compra')
+      titulo: 'Comprar y pagar',
+      acciones: [
+        {
+          titulo: 'Factura de compra',
+          detalle: 'Ingresa equipos al stock con su costo',
+          icono: FilePlus2,
+          ejecutar: () => ir('/compras', 'nueva-compra')
+        },
+        {
+          titulo: 'Orden de pago',
+          detalle: 'Pagar facturas o dejar un anticipo',
+          icono: Banknote,
+          ejecutar: () => ir('/compras', 'nueva-op')
+        }
+      ]
     },
     {
-      titulo: 'Emitir Orden de Pago',
-      detalle: 'Cancelar facturas de proveedor o cargar anticipo',
-      icono: Banknote,
-      color: 'text-[#fbbf24]',
-      accion: () => ejecutarAccesoDirecto('/compras', 'nueva-op')
+      titulo: 'Stock',
+      acciones: [
+        {
+          titulo: 'Alta de equipo',
+          detalle: 'Cargar un equipo con su IMEI',
+          icono: Smartphone,
+          ejecutar: () => ir('/stock', 'nuevo-equipo')
+        },
+        {
+          titulo: 'Importar desde Excel',
+          detalle: 'Cargar o actualizar varios equipos',
+          icono: FileSpreadsheet,
+          ejecutar: () => ir('/stock', 'importar-excel')
+        }
+      ]
     },
     {
-      titulo: 'Alta Manual de Equipo',
-      detalle: 'Ingresar unidad con IMEI al stock o taller',
-      icono: Smartphone,
-      color: 'text-sky-400',
-      accion: () => ejecutarAccesoDirecto('/stock', 'nuevo-equipo')
-    },
-    {
-      titulo: 'Cargar Gasto a Dispositivo',
-      detalle: 'Repuestos, módulo, batería o mano de obra por IMEI',
-      icono: Wrench,
-      color: 'text-rose-400',
-      accion: () => ejecutarAccesoDirecto('/stock', 'nuevo-gasto')
-    },
-    {
-      titulo: 'Importar Artículos por Excel',
-      detalle: 'Carga masiva con vista previa editable',
-      icono: FileSpreadsheet,
-      color: 'text-emerald-400',
-      accion: () => ejecutarAccesoDirecto('/stock', 'importar-excel')
+      titulo: 'Gastos',
+      acciones: [
+        {
+          titulo: 'Gasto del negocio',
+          detalle: 'Alquiler, publicidad, fletes, servicios',
+          icono: Receipt,
+          ejecutar: () => {
+            setMenuAbierto(false);
+            setGastoNegocioAbierto(true);
+          }
+        },
+        {
+          titulo: 'Gasto de un equipo',
+          detalle: 'Repuestos y mano de obra por IMEI',
+          icono: Wrench,
+          ejecutar: () => ir('/stock', 'nuevo-gasto')
+        }
+      ]
     }
   ];
 
   return (
     <>
-      {/* Botón Flotante (+) */}
       <button
         type="button"
         onClick={() => setMenuAbierto(true)}
-        title="Acciones rápidas"
-        className="no-print fixed bottom-20 right-5 w-13 h-13 rounded-full bg-[#8b5cf6] hover:bg-[#7c3aed] text-white flex items-center justify-center shadow-[0_8px_24px_rgba(139,92,246,0.45)] transition transform active:scale-95 z-40 cursor-pointer"
+        title="Cargar algo nuevo"
+        aria-label="Cargar algo nuevo"
+        className="no-print fixed bottom-20 right-5 size-14 rounded-full bg-marca text-sobre-marca flex items-center justify-center shadow-lg transition active:scale-95 hover:opacity-90 z-40 cursor-pointer"
       >
-        <Plus className="w-6 h-6" />
+        <Plus className="size-7" />
       </button>
 
-      {/* Panel deslizable con accesos directos */}
       <PanelDeslizable
         abierto={menuAbierto}
         alCerrar={() => setMenuAbierto(false)}
-        titulo="Acciones Rápidas"
-        subtitulo="Seleccioná la operación que querés cargar"
+        titulo="¿Qué querés cargar?"
         anchoMaximo="max-w-lg"
       >
-        <div className="bg-[#140e22] rounded-2xl border border-white/10 divide-y divide-white/10 overflow-hidden">
-          {ACCIONES.map((item, idx) => {
-            const Icono = item.icono;
-            return (
-              <button
-                key={idx}
-                type="button"
-                onClick={item.accion}
-                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-[#1c1430] transition text-left cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-[#1c1430] border border-white/10 flex items-center justify-center shrink-0">
-                    <Icono className={`w-4 h-4 ${item.color}`} />
-                  </div>
-                  <div>
-                    <div className="text-sm font-semibold text-[#f4f4f6]">
-                      {item.titulo}
-                    </div>
-                    <div className="text-xs text-[#8e89a3]">{item.detalle}</div>
-                  </div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-[#8e89a3] shrink-0" />
-              </button>
-            );
-          })}
+        <div className="space-y-5">
+          {GRUPOS.map((grupo) => (
+            <div key={grupo.titulo}>
+              <div className="text-sm font-medium text-suave mb-2">
+                {grupo.titulo}
+              </div>
+
+              <div className="tarjeta divide-y divide-linea overflow-hidden">
+                {grupo.acciones.map((item) => {
+                  const Icono = item.icono;
+                  return (
+                    <button
+                      key={item.titulo}
+                      type="button"
+                      onClick={item.ejecutar}
+                      className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-campo transition text-left cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3">
+                        <Icono className="size-5 text-marca shrink-0" />
+                        <div>
+                          <div className="text-base font-medium text-texto">
+                            {item.titulo}
+                          </div>
+                          <div className="text-sm text-suave">{item.detalle}</div>
+                        </div>
+                      </div>
+                      <ChevronRight className="size-4 text-suave shrink-0" />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       </PanelDeslizable>
+
+      {/* Gasto del negocio: se carga desde cualquier pantalla, sin navegar */}
+      <GastoDispositivoSheet
+        abierto={gastoNegocioAbierto}
+        alCerrar={() => setGastoNegocioAbierto(false)}
+        modo="general"
+      />
     </>
   );
 };

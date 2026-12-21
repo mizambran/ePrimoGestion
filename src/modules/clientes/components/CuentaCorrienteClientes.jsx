@@ -1,23 +1,25 @@
 /**
  * ============================================================================
  * ARCHIVO: src/modules/clientes/components/CuentaCorrienteClientes.jsx
- * DESCRIPCIÓN: Seguimiento de Cuentas Corrientes de Clientes y Agenda de
- * Vencimientos semanales. Al presionar "Cobrar", solicita el medio de pago,
- * actualiza el saldo de la deuda y abre el Recibo listo para imprimir.
+ * DESCRIPCIÓN: Cobranzas de clientes:
+ * - Vencimientos: cuotas pendientes ordenadas por fecha.
+ * - Cuentas corrientes: cada plan; al tocarlo se ven sus cuotas.
+ * Al cobrar una cuota se pide el medio de pago, se actualiza la deuda y se
+ * abre el recibo listo para imprimir.
  * ============================================================================
  */
 
 import { useState, useMemo } from 'react';
-import Swal from 'sweetalert2';
+import { Search, ChevronDown } from 'lucide-react';
 import {
-  CheckCircle2,
-  Clock,
-  AlertTriangle,
-  Phone,
-  Search
-} from 'lucide-react';
-import { formatearMoneda } from '../../shared/services/baseDatosLocalService';
+  formatearMoneda,
+  obtenerFechaHoy
+} from '../../shared/services/baseDatosLocalService';
+import { Segmentado } from '../../shared/components/Segmentado';
+import { alertaTema } from '../../shared/utils/alertas';
 import { cobrarCuotaCuentaCorriente } from '../services/clientesService';
+
+const PASO = 20;
 
 export const CuentaCorrienteClientes = ({
   cuentasCorrientes,
@@ -27,302 +29,311 @@ export const CuentaCorrienteClientes = ({
 }) => {
   const [busqueda, setBusqueda] = useState('');
   const [soloConSaldo, setSoloConSaldo] = useState(true);
+  const [filtroAgenda, setFiltroAgenda] = useState('todas'); // 'todas' | 'vencidas'
+  const [planAbiertoId, setPlanAbiertoId] = useState(null);
+  const [visibles, setVisibles] = useState(PASO);
 
-  // KPIs globales de cobranzas
-  const resumenCobranzas = useMemo(() => {
-    const totalPorCobrar = agendaVencimientos.reduce(
-      (acum, c) => acum + c.monto,
-      0
-    );
-    const totalVencido = agendaVencimientos
-      .filter((c) => c.estaVencida)
-      .reduce((acum, c) => acum + c.monto, 0);
+  const hoy = obtenerFechaHoy();
 
+  const resumen = useMemo(() => {
+    const vencidas = agendaVencimientos.filter((c) => c.estaVencida);
     return {
-      totalPorCobrar,
-      totalVencido,
-      cantidadVencidas: agendaVencimientos.filter((c) => c.estaVencida).length
+      totalPorCobrar: agendaVencimientos.reduce((acum, c) => acum + c.monto, 0),
+      totalVencido: vencidas.reduce((acum, c) => acum + c.monto, 0),
+      cantidadVencidas: vencidas.length
     };
   }, [agendaVencimientos]);
 
-  // Filtro de operaciones en CC
-  const ccFiltradas = useMemo(() => {
-    const q = busqueda.toLowerCase().trim();
-    return cuentasCorrientes.filter((cc) => {
-      if (soloConSaldo && cc.saldoPendiente <= 0) return false;
-      return (
-        !q ||
-        cc.clienteNombre.toLowerCase().includes(q) ||
-        cc.equipoModelo.toLowerCase().includes(q) ||
-        cc.numero.toLowerCase().includes(q)
-      );
-    });
-  }, [cuentasCorrientes, busqueda, soloConSaldo]);
+  const q = busqueda.toLowerCase().trim();
 
-  // Filtro de agenda cronológica
-  const agendaFiltrada = useMemo(() => {
-    const q = busqueda.toLowerCase().trim();
-    return agendaVencimientos.filter(
-      (item) =>
-        !q ||
-        item.clienteNombre.toLowerCase().includes(q) ||
-        item.equipoModelo.toLowerCase().includes(q)
-    );
-  }, [agendaVencimientos, busqueda]);
+  const planesFiltrados = useMemo(
+    () =>
+      cuentasCorrientes.filter((cc) => {
+        if (soloConSaldo && cc.saldoPendiente <= 0) return false;
+        return (
+          !q ||
+          cc.clienteNombre.toLowerCase().includes(q) ||
+          cc.equipoModelo.toLowerCase().includes(q) ||
+          cc.numero.toLowerCase().includes(q)
+        );
+      }),
+    [cuentasCorrientes, q, soloConSaldo]
+  );
 
-  // Dispara confirmación con selección de medio de pago y genera el Recibo
-  const manejarCobroCuota = async ({
-    ventaId,
-    nroCuota,
-    clienteNombre,
-    monto
-  }) => {
-    const { value: medioPagoSeleccionado, isConfirmed } = await Swal.fire({
-      title: `Cobrar Cuota #${nroCuota}`,
-      html: `<p style="font-size:13px;color:#8e89a3;margin-bottom:10px;">
-              Cliente: <strong style="color:#f4f4f6;">${clienteNombre}</strong><br/>
-              Importe: <strong style="color:#34d399;">${formatearMoneda(monto)}</strong>
-             </p>`,
+  const agendaFiltrada = useMemo(
+    () =>
+      agendaVencimientos.filter((item) => {
+        if (filtroAgenda === 'vencidas' && !item.estaVencida) return false;
+        return (
+          !q ||
+          item.clienteNombre.toLowerCase().includes(q) ||
+          item.equipoModelo.toLowerCase().includes(q)
+        );
+      }),
+    [agendaVencimientos, q, filtroAgenda]
+  );
+
+  // Pide el medio de pago, cobra la cuota y devuelve el recibo
+  const cobrarCuota = async ({ ventaId, nroCuota, clienteNombre, monto }) => {
+    const { value: medioPago, isConfirmed } = await alertaTema({
+      title: `Cobrar cuota ${nroCuota}`,
+      text: `${clienteNombre} · ${formatearMoneda(monto)}`,
       input: 'select',
       inputOptions: {
-        Transferencia: 'Transferencia Bancaria',
+        Transferencia: 'Transferencia',
         Efectivo: 'Efectivo',
-        'Tarjeta Débito': 'Tarjeta de Débito',
+        'Tarjeta Débito': 'Tarjeta de débito',
         Cheque: 'Cheque'
       },
       inputValue: 'Transferencia',
       showCancelButton: true,
-      confirmButtonColor: '#8b5cf6',
-      cancelButtonColor: '#272038',
-      confirmButtonText: 'Confirmar y Emitir Recibo',
-      cancelButtonText: 'Cancelar',
-      background: '#140e22',
-      color: '#f4f4f6'
+      confirmButtonText: 'Cobrar y emitir recibo',
+      cancelButtonText: 'Cancelar'
     });
 
     if (!isConfirmed) return;
 
     try {
-      const resultado = cobrarCuotaCuentaCorriente({
-        ventaId,
-        nroCuota,
-        medioPago: medioPagoSeleccionado
-      });
+      const resultado = cobrarCuotaCuentaCorriente({ ventaId, nroCuota, medioPago });
       alCuotaCobrada(resultado.comprobanteVisual);
     } catch (error) {
-      Swal.fire({
-        title: 'Error al registrar cobro',
-        text: error.message,
-        icon: 'error',
-        background: '#140e22',
-        color: '#f4f4f6'
-      });
+      alertaTema({ title: 'No se pudo cobrar', text: error.message, icon: 'error' });
     }
   };
 
+  const total = modoVista === 'deudas' ? planesFiltrados.length : agendaFiltrada.length;
+
   return (
     <div className="space-y-4">
-      {/* KPIs superiores de Cuentas Corrientes */}
+      {/* Totales */}
       <div className="grid grid-cols-2 gap-3">
-        <div className="bg-[#140e22] border border-white/10 rounded-2xl p-4">
-          <div className="text-xs text-[#8e89a3]">Total a Cobrar (CC)</div>
-          <div className="text-lg sm:text-xl font-extrabold text-amber-400 mt-1">
-            {formatearMoneda(resumenCobranzas.totalPorCobrar)}
+        <div className="tarjeta p-4">
+          <div className="text-sm text-suave">Por cobrar</div>
+          <div className="text-xl font-semibold text-texto mt-1">
+            {formatearMoneda(resumen.totalPorCobrar)}
           </div>
         </div>
 
-        <div className="bg-[#140e22] border border-white/10 rounded-2xl p-4">
-          <div className="text-xs text-[#8e89a3]">
-            Cuotas Vencidas ({resumenCobranzas.cantidadVencidas})
+        <div className="tarjeta p-4">
+          <div className="text-sm text-suave">
+            Vencido ({resumen.cantidadVencidas} cuotas)
           </div>
-          <div className="text-lg sm:text-xl font-extrabold text-rose-400 mt-1">
-            {formatearMoneda(resumenCobranzas.totalVencido)}
+          <div
+            className={`text-xl font-semibold mt-1 ${
+              resumen.totalVencido > 0 ? 'text-negativo' : 'text-texto'
+            }`}
+          >
+            {formatearMoneda(resumen.totalVencido)}
           </div>
         </div>
       </div>
 
-      {/* Buscador */}
       <div className="relative">
-        <Search className="w-4 h-4 text-[#8e89a3] absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <Search className="size-4 text-suave absolute left-3.5 top-1/2 -translate-y-1/2" />
         <input
           type="text"
           value={busqueda}
-          onChange={(e) => setBusqueda(e.target.value)}
-          placeholder="Buscar cliente, equipo o comprobante..."
-          className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-[#8e89a3] outline-none"
+          onChange={(e) => {
+            setBusqueda(e.target.value);
+            setVisibles(PASO);
+          }}
+          placeholder="Buscar por cliente o equipo"
+          className="campo pl-10"
         />
       </div>
 
-      {/* MODO 1: CUENTAS CORRIENTES AGRUPADAS POR OPERACIÓN */}
+      {/* VISTA: CUENTAS CORRIENTES */}
       {modoVista === 'deudas' && (
-        <div className="space-y-3">
-          <div className="flex justify-end">
-            <label className="inline-flex items-center gap-2 text-xs text-[#8e89a3] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={soloConSaldo}
-                onChange={(e) => setSoloConSaldo(e.target.checked)}
-                className="accent-[#8b5cf6]"
-              />
-              <span>Mostrar solo planes con saldo pendiente</span>
-            </label>
-          </div>
+        <>
+          <label className="inline-flex items-center gap-2 text-sm text-suave cursor-pointer">
+            <input
+              type="checkbox"
+              checked={soloConSaldo}
+              onChange={(e) => {
+                setSoloConSaldo(e.target.checked);
+                setVisibles(PASO);
+              }}
+              className="size-4 accent-marca"
+            />
+            <span>Mostrar solo planes con saldo pendiente</span>
+          </label>
 
-          {ccFiltradas.length === 0 ? (
-            <div className="bg-[#140e22] border border-white/10 rounded-2xl p-8 text-center text-xs text-[#8e89a3]">
-              No hay planes de cuenta corriente con los filtros seleccionados.
+          {planesFiltrados.length === 0 ? (
+            <div className="tarjeta p-8 text-center text-sm text-suave">
+              No hay cuentas corrientes con esos filtros.
             </div>
           ) : (
-            ccFiltradas.map((cc) => (
-              <div
-                key={cc.id}
-                className="bg-[#140e22] border border-white/10 rounded-2xl overflow-hidden"
-              >
-                {/* Cabecera del plan del cliente */}
-                <div className="p-4 border-b border-white/10 flex items-start justify-between gap-3">
-                  <div>
-                    <div className="text-sm font-bold text-[#f4f4f6]">
-                      {cc.clienteNombre}
-                    </div>
-                    <div className="text-xs text-[#8e89a3]">
-                      {cc.equipoModelo} · {cc.numero}
-                    </div>
-                    <div className="text-[11px] text-[#8e89a3] mt-0.5 flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1">
-                        <Phone className="w-3 h-3" /> {cc.clienteTelefono}
-                      </span>
-                      <span>·</span>
-                      <span>
-                        Cuotas pagas: {cc.cuotasPagadas}/{cc.totalCuotas}
-                      </span>
-                    </div>
-                  </div>
+            <div className="tarjeta divide-y divide-linea overflow-hidden">
+              {planesFiltrados.slice(0, visibles).map((cc) => {
+                const abierto = planAbiertoId === cc.id;
 
-                  <div className="text-right">
-                    <div className="text-[11px] text-[#8e89a3]">Saldo Deudor</div>
-                    <div
-                      className={`text-base font-extrabold ${
-                        cc.saldoPendiente > 0 ? 'text-amber-400' : 'text-[#34d399]'
-                      }`}
+                return (
+                  <div key={cc.id}>
+                    <button
+                      type="button"
+                      onClick={() => setPlanAbiertoId(abierto ? null : cc.id)}
+                      aria-expanded={abierto}
+                      className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-campo transition cursor-pointer"
                     >
-                      {formatearMoneda(cc.saldoPendiente)}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Desglose de cuotas semanales */}
-                <div className="divide-y divide-white/10 bg-[#0c0814]/40">
-                  {cc.cuotas.map((c) => (
-                    <div
-                      key={c.nro}
-                      className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-[#f4f4f6]">
-                          Cuota #{c.nro}
-                        </span>
-                        <span className="text-[#8e89a3]">· Vto: {c.vencimiento}</span>
+                      <div className="min-w-0">
+                        <div className="font-medium text-texto truncate">
+                          {cc.clienteNombre}
+                        </div>
+                        <div className="text-sm text-suave truncate">
+                          {cc.equipoModelo} · {cc.cuotasPagadas} de {cc.totalCuotas}{' '}
+                          cuotas pagas
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-3">
-                        <strong className="text-[#f4f4f6]">
-                          {formatearMoneda(c.monto)}
-                        </strong>
-
-                        {c.pagada ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#34d399]/15 text-[#34d399] text-[11px] font-semibold">
-                            <CheckCircle2 className="w-3 h-3" />
-                            Paga
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              manejarCobroCuota({
-                                ventaId: cc.id,
-                                nroCuota: c.nro,
-                                clienteNombre: cc.clienteNombre,
-                                monto: c.monto
-                              })
-                            }
-                            className="px-3 py-1 rounded-lg bg-[#8b5cf6] hover:bg-[#7c3aed] text-white font-semibold text-[11px] transition cursor-pointer"
-                          >
-                            Cobrar
-                          </button>
-                        )}
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="text-right">
+                          <div className="font-semibold text-texto">
+                            {formatearMoneda(cc.saldoPendiente)}
+                          </div>
+                          <div className="text-sm text-suave">saldo</div>
+                        </div>
+                        <ChevronDown
+                          className={`size-4 text-suave transition-transform ${
+                            abierto ? 'rotate-180' : ''
+                          }`}
+                        />
                       </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      )}
+                    </button>
 
-      {/* MODO 2: AGENDA CRONOLÓGICA DE VENCIMIENTOS */}
-      {modoVista === 'agenda' && (
-        <div className="bg-[#140e22] border border-white/10 rounded-2xl divide-y divide-white/10 overflow-hidden">
-          {agendaFiltrada.length === 0 ? (
-            <div className="p-8 text-center text-xs text-[#8e89a3]">
-              No hay cuotas pendientes de cobro. ¡Todo al día!
-            </div>
-          ) : (
-            agendaFiltrada.map((item, idx) => (
-              <div
-                key={`${item.ventaId}-${item.nroCuota}-${idx}`}
-                className="p-4 flex items-center justify-between gap-3"
-              >
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-[#f4f4f6]">
-                      {item.clienteNombre}
-                    </span>
-                    {item.estaVencida ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400 font-bold">
-                        <AlertTriangle className="w-2.5 h-2.5" />
-                        Vencida
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-amber-400/15 text-amber-400 font-semibold">
-                        <Clock className="w-2.5 h-2.5" />
-                        Próxima
-                      </span>
+                    {abierto && (
+                      <div className="px-4 pb-4 space-y-2">
+                        <div className="text-sm text-suave">
+                          Factura {cc.numero} · Tel. {cc.clienteTelefono}
+                        </div>
+
+                        {cc.cuotas.map((c) => {
+                          const vencida = !c.pagada && c.vencimiento < hoy;
+
+                          return (
+                            <div
+                              key={c.nro}
+                              className="flex items-center justify-between gap-3 text-sm"
+                            >
+                              <span className={vencida ? 'text-negativo' : 'text-suave'}>
+                                Cuota {c.nro} · {c.vencimiento}
+                                {vencida && ' · Vencida'}
+                              </span>
+
+                              <div className="flex items-center gap-3">
+                                <span className="font-medium text-texto">
+                                  {formatearMoneda(c.monto)}
+                                </span>
+                                {c.pagada ? (
+                                  <span className="w-20 text-center text-positivo">
+                                    Pagada
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      cobrarCuota({
+                                        ventaId: cc.id,
+                                        nroCuota: c.nro,
+                                        clienteNombre: cc.clienteNombre,
+                                        monto: c.monto
+                                      })
+                                    }
+                                    className="btn btn-primario w-20 px-2 py-1.5"
+                                  >
+                                    Cobrar
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     )}
                   </div>
-
-                  <div className="text-xs text-[#8e89a3]">
-                    Cuota #{item.nroCuota}/{item.totalCuotas} · Vence:{' '}
-                    <strong className="text-[#f4f4f6]">{item.vencimiento}</strong>
-                  </div>
-                  <div className="text-[11px] text-[#8e89a3]">
-                    {item.equipoModelo} · Tel: {item.clienteTelefono}
-                  </div>
-                </div>
-
-                <div className="text-right space-y-1.5 shrink-0">
-                  <div className="text-sm font-extrabold text-[#f4f4f6]">
-                    {formatearMoneda(item.monto)}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      manejarCobroCuota({
-                        ventaId: item.ventaId,
-                        nroCuota: item.nroCuota,
-                        clienteNombre: item.clienteNombre,
-                        monto: item.monto
-                      })
-                    }
-                    className="px-3 py-1.5 rounded-lg bg-[#8b5cf6] hover:bg-[#7c3aed] text-white font-semibold text-xs transition cursor-pointer"
-                  >
-                    Cobrar
-                  </button>
-                </div>
-              </div>
-            ))
+                );
+              })}
+            </div>
           )}
-        </div>
+        </>
+      )}
+
+      {/* VISTA: VENCIMIENTOS */}
+      {modoVista === 'agenda' && (
+        <>
+          <Segmentado
+            opciones={[
+              { id: 'todas', etiqueta: 'Todas' },
+              { id: 'vencidas', etiqueta: `Vencidas (${resumen.cantidadVencidas})` }
+            ]}
+            valor={filtroAgenda}
+            alCambiar={(valor) => {
+              setFiltroAgenda(valor);
+              setVisibles(PASO);
+            }}
+          />
+
+          {agendaFiltrada.length === 0 ? (
+            <div className="tarjeta p-8 text-center text-sm text-suave">
+              No hay cuotas pendientes para mostrar.
+            </div>
+          ) : (
+            <div className="tarjeta divide-y divide-linea overflow-hidden">
+              {agendaFiltrada.slice(0, visibles).map((item) => (
+                <div
+                  key={`${item.ventaId}-${item.nroCuota}`}
+                  className="p-4 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="font-medium text-texto truncate">
+                      {item.clienteNombre}
+                    </div>
+                    <div
+                      className={`text-sm ${
+                        item.estaVencida ? 'text-negativo' : 'text-suave'
+                      }`}
+                    >
+                      {item.estaVencida ? 'Venció' : 'Vence'} {item.vencimiento} · Cuota{' '}
+                      {item.nroCuota} de {item.totalCuotas}
+                    </div>
+                    <div className="text-sm text-suave truncate">
+                      {item.equipoModelo} · Tel. {item.clienteTelefono}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="font-semibold text-texto">
+                      {formatearMoneda(item.monto)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        cobrarCuota({
+                          ventaId: item.ventaId,
+                          nroCuota: item.nroCuota,
+                          clienteNombre: item.clienteNombre,
+                          monto: item.monto
+                        })
+                      }
+                      className="btn btn-primario px-3 py-2"
+                    >
+                      Cobrar
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {total > visibles && (
+        <button
+          type="button"
+          onClick={() => setVisibles((n) => n + PASO)}
+          className="btn btn-suave w-full"
+        >
+          Ver más ({total - visibles} restantes)
+        </button>
       )}
     </div>
   );

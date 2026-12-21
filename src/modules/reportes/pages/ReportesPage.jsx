@@ -1,14 +1,19 @@
 /**
  * ============================================================================
  * ARCHIVO: src/modules/reportes/pages/ReportesPage.jsx
- * DESCRIPCIÓN: Dashboard Gerencial principal del sistema (ruta "/").
- * Integra KPIs ejecutivos, filtro por período para el Estado de Resultados
- * y vistas modulares de Trazabilidad, Rotación, Segmentación y Deudas.
+ * DESCRIPCIÓN: Resumen del negocio (ruta "/"). Arriba, los números que
+ * importan: ventas, ganancia, lo que hay que cobrar y lo que hay que pagar.
+ * Abajo, una sola vista a la vez (resultados, equipos, rotación, clientes
+ * o deudas) para que la pantalla quede limpia.
  * ============================================================================
  */
 
 import { useState, useEffect, useMemo } from 'react';
-import { formatearMoneda } from '../../shared/services/baseDatosLocalService';
+import {
+  formatearMoneda,
+  obtenerFechaHoy
+} from '../../shared/services/baseDatosLocalService';
+import { Segmentado } from '../../shared/components/Segmentado';
 import { obtenerDatosDashboard } from '../services/reportesService';
 import { EstadoResultadosCard } from '../components/EstadoResultadosCard';
 import { TrazabilidadEquiposPanel } from '../components/TrazabilidadEquiposPanel';
@@ -16,10 +21,48 @@ import { RankingRotacionPanel } from '../components/RankingRotacionPanel';
 import { SegmentacionClientesPanel } from '../components/SegmentacionClientesPanel';
 import { PanelDeudasCruzadas } from '../components/PanelDeudasCruzadas';
 
+const PERIODOS = [
+  { id: 'todo', etiqueta: 'Todo el período' },
+  { id: 'mes', etiqueta: 'Este mes' },
+  { id: 'mes-pasado', etiqueta: 'Mes pasado' },
+  { id: '30d', etiqueta: 'Últimos 30 días' },
+  { id: 'custom', etiqueta: 'Elegir fechas' }
+];
+
+const VISTAS = [
+  { id: 'resultados', etiqueta: 'Resultados' },
+  { id: 'equipos', etiqueta: 'Equipos' },
+  { id: 'rotacion', etiqueta: 'Rotación' },
+  { id: 'clientes', etiqueta: 'Clientes' },
+  { id: 'deudas', etiqueta: 'Deudas' }
+];
+
+const aTexto = (fecha) => fecha.toISOString().split('T')[0];
+
+// Convierte el período elegido en un rango de fechas (YYYY-MM-DD)
+const calcularRango = (periodo, hoy) => {
+  const [anio, mes, dia] = hoy.split('-').map(Number);
+  if (periodo === 'mes') {
+    return { desde: aTexto(new Date(Date.UTC(anio, mes - 1, 1))), hasta: '' };
+  }
+  if (periodo === 'mes-pasado') {
+    return {
+      desde: aTexto(new Date(Date.UTC(anio, mes - 2, 1))),
+      hasta: aTexto(new Date(Date.UTC(anio, mes - 1, 0)))
+    };
+  }
+  if (periodo === '30d') {
+    return { desde: aTexto(new Date(Date.UTC(anio, mes - 1, dia - 30))), hasta: '' };
+  }
+  return { desde: '', hasta: '' };
+};
+
 export const ReportesPage = () => {
-  const [vistaActiva, setVistaActiva] = useState('eerr'); // 'eerr' | 'trazabilidad' | 'rotacion' | 'clientes' | 'deudas'
-  const [fechaDesde, setFechaDesde] = useState('');
-  const [fechaHasta, setFechaHasta] = useState('');
+  const [vista, setVista] = useState('resultados');
+  const [tipoDeuda, setTipoDeuda] = useState('clientes'); // 'clientes' | 'proveedores'
+  const [periodo, setPeriodo] = useState('todo');
+  const [desdeElegido, setDesdeElegido] = useState('');
+  const [hastaElegido, setHastaElegido] = useState('');
   const [tickActualizacion, setTickActualizacion] = useState(0);
 
   useEffect(() => {
@@ -28,155 +71,149 @@ export const ReportesPage = () => {
     return () => window.removeEventListener('eprimo-db-actualizada', refrescar);
   }, []);
 
+  const { fechaDesde, fechaHasta } = useMemo(() => {
+    if (periodo === 'custom') {
+      return { fechaDesde: desdeElegido, fechaHasta: hastaElegido };
+    }
+    const rango = calcularRango(periodo, obtenerFechaHoy());
+    return { fechaDesde: rango.desde, fechaHasta: rango.hasta };
+  }, [periodo, desdeElegido, hastaElegido]);
+
   const dashboard = useMemo(
     () => obtenerDatosDashboard({ fechaDesde, fechaHasta }),
     [fechaDesde, fechaHasta, tickActualizacion]
   );
 
   const { kpis } = dashboard;
+  const gananciaPositiva = kpis.resultadoNeto >= 0;
+
+  const irADeudas = (tipo) => {
+    setTipoDeuda(tipo);
+    setVista('deudas');
+  };
 
   return (
     <div className="max-w-3xl mx-auto px-4 space-y-5">
-      {/* Encabezado */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#f4f4f6]">
-            Dashboard Gerencial
-          </h1>
-          <p className="text-xs text-[#8e89a3]">
-            Rendimiento contable, trazabilidad de stock, rotación y cartera
-          </p>
-        </div>
+      {/* Título y período */}
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold text-texto">Resumen</h1>
 
-        {/* Filtro rápido de fechas para EERR */}
-        <div className="flex items-center gap-2 text-xs">
-          <input
-            type="date"
-            value={fechaDesde}
-            onChange={(e) => setFechaDesde(e.target.value)}
-            title="Desde"
-            className="bg-[#140e22] border border-white/10 rounded-xl px-2.5 py-1.5 text-white outline-none"
-          />
-          <span className="text-[#8e89a3]">a</span>
-          <input
-            type="date"
-            value={fechaHasta}
-            onChange={(e) => setFechaHasta(e.target.value)}
-            title="Hasta"
-            className="bg-[#140e22] border border-white/10 rounded-xl px-2.5 py-1.5 text-white outline-none"
-          />
-          {(fechaDesde || fechaHasta) && (
-            <button
-              type="button"
-              onClick={() => {
-                setFechaDesde('');
-                setFechaHasta('');
-              }}
-              className="text-[#8b5cf6] hover:underline font-semibold cursor-pointer"
-            >
-              Limpiar
-            </button>
-          )}
-        </div>
+        <select
+          value={periodo}
+          onChange={(e) => setPeriodo(e.target.value)}
+          aria-label="Período"
+          className="campo w-auto"
+        >
+          {PERIODOS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.etiqueta}
+            </option>
+          ))}
+        </select>
       </div>
 
-      {/* 4 KPIs Principales */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-[#140e22] border border-white/10 rounded-2xl p-3.5">
-          <div className="text-[11px] text-[#8e89a3]">Ventas Netas</div>
-          <div className="text-base sm:text-lg font-extrabold text-[#f4f4f6] mt-1">
+      {periodo === 'custom' && (
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="etiqueta">Desde</label>
+            <input
+              type="date"
+              value={desdeElegido}
+              onChange={(e) => setDesdeElegido(e.target.value)}
+              className="campo"
+            />
+          </div>
+          <div>
+            <label className="etiqueta">Hasta</label>
+            <input
+              type="date"
+              value={hastaElegido}
+              onChange={(e) => setHastaElegido(e.target.value)}
+              className="campo"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Los dos números principales */}
+      <div className="grid grid-cols-2 gap-3">
+        <div className="tarjeta p-4">
+          <div className="text-sm text-suave">Ventas netas</div>
+          <div className="text-2xl font-semibold text-texto mt-1">
             {formatearMoneda(kpis.ventasNetas)}
           </div>
-          <div className="text-[10px] text-[#8e89a3] mt-0.5">
-            Ticket hoy: {formatearMoneda(kpis.ticketPromedioDia)}
+          <div className="text-sm text-suave mt-1">
+            Ticket de hoy: {formatearMoneda(kpis.ticketPromedioDia)}
           </div>
         </div>
 
-        <div className="bg-[#140e22] border border-white/10 rounded-2xl p-3.5">
-          <div className="text-[11px] text-[#8e89a3]">Resultado Neto</div>
+        <div className="tarjeta p-4">
+          <div className="text-sm text-suave">Ganancia neta</div>
           <div
-            className={`text-base sm:text-lg font-extrabold mt-1 ${
-              kpis.resultadoNeto >= 0 ? 'text-[#34d399]' : 'text-rose-400'
+            className={`text-2xl font-semibold mt-1 ${
+              gananciaPositiva ? 'text-positivo' : 'text-negativo'
             }`}
           >
             {formatearMoneda(kpis.resultadoNeto)}
           </div>
-          <div className="text-[10px] text-[#8e89a3] mt-0.5">
-            Rentabilidad: {kpis.margenNetoPct}%
-          </div>
-        </div>
-
-        <div className="bg-[#140e22] border border-white/10 rounded-2xl p-3.5">
-          <div className="text-[11px] text-[#8e89a3]">
-            Stock ({kpis.cantidadEquiposStock} eq.)
-          </div>
-          <div className="text-base sm:text-lg font-extrabold text-[#8b5cf6] mt-1">
-            {formatearMoneda(kpis.capitalInmovilizadoCosto)}
-          </div>
-          <div className="text-[10px] text-[#8e89a3] mt-0.5">
-            Venta est: {formatearMoneda(kpis.potencialVentaStock)}
-          </div>
-        </div>
-
-        <div className="bg-[#140e22] border border-white/10 rounded-2xl p-3.5">
-          <div className="text-[11px] text-[#8e89a3]">A Cobrar vs Pagar</div>
-          <div className="text-xs font-bold text-amber-400 mt-1">
-            Cobrar: {formatearMoneda(kpis.totalPorCobrarClientes)}
-          </div>
-          <div className="text-xs font-bold text-rose-400 mt-0.5">
-            Pagar: {formatearMoneda(kpis.totalDeudaProveedores)}
+          <div className="text-sm text-suave mt-1">
+            {kpis.margenNetoPct}% de las ventas
           </div>
         </div>
       </div>
 
-      {/* Pestañas de navegación del Dashboard */}
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        {[
-          { id: 'eerr', label: 'Estado Resultados' },
-          { id: 'trazabilidad', label: 'Trazabilidad IMEI' },
-          { id: 'rotacion', label: 'Rotación Artículos' },
-          { id: 'clientes', label: 'Clientes & Segmentos' },
-          { id: 'deudas', label: 'Deudas & Saldos' }
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setVistaActiva(tab.id)}
-            className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-              vistaActiva === tab.id
-                ? 'bg-[#8b5cf6] text-white'
-                : 'bg-[#140e22] text-[#8e89a3] border border-white/10 hover:text-white'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+      {/* Cobrar y pagar: tocando cada tarjeta se abre el detalle */}
+      <div className="grid grid-cols-2 gap-3">
+        <button
+          type="button"
+          onClick={() => irADeudas('clientes')}
+          className="tarjeta p-4 text-left hover:border-suave transition cursor-pointer"
+        >
+          <div className="text-sm text-suave">Por cobrar</div>
+          <div className="text-xl font-semibold text-texto mt-1">
+            {formatearMoneda(kpis.totalPorCobrarClientes)}
+          </div>
+          <div className="text-sm text-suave mt-1">Clientes</div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => irADeudas('proveedores')}
+          className="tarjeta p-4 text-left hover:border-suave transition cursor-pointer"
+        >
+          <div className="text-sm text-suave">Por pagar</div>
+          <div className="text-xl font-semibold text-texto mt-1">
+            {formatearMoneda(kpis.totalDeudaProveedores)}
+          </div>
+          <div className="text-sm text-suave mt-1">Proveedores</div>
+        </button>
       </div>
 
-      {/* Renderizado del módulo analítico seleccionado */}
-      {vistaActiva === 'eerr' && <EstadoResultadosCard eerr={dashboard.eerr} />}
+      <Segmentado opciones={VISTAS} valor={vista} alCambiar={setVista} />
 
-      {vistaActiva === 'trazabilidad' && (
+      {vista === 'resultados' && <EstadoResultadosCard eerr={dashboard.eerr} />}
+
+      {vista === 'equipos' && (
         <TrazabilidadEquiposPanel
           trazabilidadEquipos={dashboard.trazabilidadEquipos}
         />
       )}
 
-      {vistaActiva === 'rotacion' && (
-        <RankingRotacionPanel
-          rankingRotacionBase={dashboard.rankingRotacionBase}
-        />
+      {vista === 'rotacion' && (
+        <RankingRotacionPanel rankingRotacionBase={dashboard.rankingRotacionBase} />
       )}
 
-      {vistaActiva === 'clientes' && (
+      {vista === 'clientes' && (
         <SegmentacionClientesPanel
           kpis={dashboard.kpis}
           segmentacion={dashboard.segmentacion}
         />
       )}
 
-      {vistaActiva === 'deudas' && (
+      {vista === 'deudas' && (
         <PanelDeudasCruzadas
+          tipo={tipoDeuda}
+          alCambiarTipo={setTipoDeuda}
           deudasClientes={dashboard.deudasClientes}
           deudasProveedores={dashboard.deudasProveedores}
         />

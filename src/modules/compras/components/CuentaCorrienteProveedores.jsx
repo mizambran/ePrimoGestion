@@ -1,22 +1,35 @@
 /**
  * ============================================================================
  * ARCHIVO: src/modules/compras/components/CuentaCorrienteProveedores.jsx
- * DESCRIPCIÓN: Cuenta Corriente de Proveedores, historial de Facturas de
- * Compra y Órdenes de Pago emitidas. Permite ver deudas, anticipos a favor
- * e iniciar una Orden de Pago directa sobre cualquier proveedor.
+ * DESCRIPCIÓN: Cuenta corriente de proveedores en tres vistas simples:
+ * - Proveedores: cuánto se le debe a cada uno y los anticipos a favor.
+ *   Al tocar uno se ve su detalle y se puede iniciar el pago.
+ * - Facturas: facturas de compra (por defecto, las pendientes).
+ * - Pagos: órdenes de pago emitidas.
  * ============================================================================
  */
 
 import { useState, useMemo } from 'react';
-import { Search, Banknote, Printer } from 'lucide-react';
+import { Search, ChevronRight, Banknote } from 'lucide-react';
 import {
   formatearMoneda,
   obtenerBaseLocal
 } from '../../shared/services/baseDatosLocalService';
+import { PanelDeslizable } from '../../shared/components/PanelDeslizable';
+import { Segmentado } from '../../shared/components/Segmentado';
 import {
   construirVistaFacturaCompra,
   construirVistaOrdenPago
 } from '../services/comprasService';
+
+const PASO = 20;
+
+const Dato = ({ etiqueta, valor, clase = 'text-texto' }) => (
+  <div className="flex justify-between gap-3 text-sm">
+    <span className="text-suave">{etiqueta}</span>
+    <span className={`text-right ${clase}`}>{valor}</span>
+  </div>
+);
 
 export const CuentaCorrienteProveedores = ({
   proveedores,
@@ -25,246 +38,375 @@ export const CuentaCorrienteProveedores = ({
   alPagarProveedor,
   alVerComprobante
 }) => {
+  const [vista, setVista] = useState('proveedores'); // 'proveedores' | 'facturas' | 'pagos'
   const [busqueda, setBusqueda] = useState('');
-  const [subVista, setSubVista] = useState('saldos'); // 'saldos' | 'facturas' | 'ops'
+  const [soloConSaldo, setSoloConSaldo] = useState(true);
+  const [estadoFacturas, setEstadoFacturas] = useState('pendientes'); // 'pendientes' | 'todas'
+  const [visibles, setVisibles] = useState(PASO);
+  const [proveedorDetalle, setProveedorDetalle] = useState(null);
 
-  // Totales globales de deuda y anticipos
-  const totales = useMemo(() => {
-    const deudaTotal = proveedores.reduce(
-      (acum, p) => acum + Number(p.deudaPendiente || 0),
-      0
-    );
-    const anticiposTotal = proveedores.reduce(
-      (acum, p) => acum + Number(p.saldoAnticipo || 0),
-      0
-    );
-    return { deudaTotal, anticiposTotal };
-  }, [proveedores]);
+  const totales = useMemo(
+    () => ({
+      deuda: proveedores.reduce((acum, p) => acum + Number(p.deudaPendiente || 0), 0),
+      anticipos: proveedores.reduce((acum, p) => acum + Number(p.saldoAnticipo || 0), 0)
+    }),
+    [proveedores]
+  );
 
-  // Proveedores filtrados (priorizando quienes tienen deuda o anticipos activos)
-  const proveedoresFiltrados = useMemo(() => {
-    const q = busqueda.toLowerCase().trim();
-    return proveedores
-      .filter(
-        (p) =>
+  const pendientes = compras.filter((f) => Number(f.saldoPendiente) > 0);
+
+  const opcionesVista = [
+    { id: 'proveedores', etiqueta: 'Proveedores' },
+    { id: 'facturas', etiqueta: `Facturas (${compras.length})` },
+    { id: 'pagos', etiqueta: `Pagos (${ordenesPago.length})` }
+  ];
+
+  const cambiarVista = (nueva) => {
+    setVista(nueva);
+    setBusqueda('');
+    setVisibles(PASO);
+  };
+
+  const cambiarBusqueda = (texto) => {
+    setBusqueda(texto);
+    setVisibles(PASO);
+  };
+
+  const q = busqueda.toLowerCase().trim();
+
+  // Proveedores: primero los que tienen más saldo
+  const proveedoresFiltrados = useMemo(
+    () =>
+      proveedores
+        .filter((p) => {
+          if (soloConSaldo && p.deudaPendiente <= 0 && p.saldoAnticipo <= 0) return false;
+          return (
+            !q ||
+            p.razonSocial.toLowerCase().includes(q) ||
+            p.cuit.includes(q) ||
+            p.zona.toLowerCase().includes(q)
+          );
+        })
+        .sort(
+          (a, b) =>
+            b.deudaPendiente + b.saldoAnticipo - (a.deudaPendiente + a.saldoAnticipo)
+        ),
+    [proveedores, q, soloConSaldo]
+  );
+
+  const facturasFiltradas = useMemo(
+    () =>
+      compras.filter((f) => {
+        if (estadoFacturas === 'pendientes' && Number(f.saldoPendiente) <= 0) return false;
+        return (
           !q ||
-          p.razonSocial.toLowerCase().includes(q) ||
-          p.cuit.includes(q) ||
-          p.zona.toLowerCase().includes(q)
-      )
-      .sort(
-        (a, b) =>
-          b.deudaPendiente + b.saldoAnticipo - (a.deudaPendiente + a.saldoAnticipo)
-      );
-  }, [proveedores, busqueda]);
+          f.proveedorNombre.toLowerCase().includes(q) ||
+          f.numero.toLowerCase().includes(q)
+        );
+      }),
+    [compras, q, estadoFacturas]
+  );
+
+  const pagosFiltrados = useMemo(
+    () =>
+      ordenesPago.filter(
+        (op) =>
+          !q ||
+          op.proveedorNombre.toLowerCase().includes(q) ||
+          op.numero.toLowerCase().includes(q)
+      ),
+    [ordenesPago, q]
+  );
+
+  const pagarDesdeDetalle = (id) => {
+    setProveedorDetalle(null);
+    alPagarProveedor(id);
+  };
+
+  const facturasDelProveedor = proveedorDetalle
+    ? pendientes.filter((f) => f.proveedorId === proveedorDetalle.id)
+    : [];
 
   return (
     <div className="space-y-4">
-      {/* KPIs rápidos de Proveedores */}
+      {/* Totales */}
       <div className="grid grid-cols-2 gap-3">
-        <div className="bg-[#140e22] border border-white/10 rounded-2xl p-4">
-          <div className="text-xs text-[#8e89a3]">Deuda Total Proveedores</div>
-          <div className="text-lg sm:text-xl font-extrabold text-rose-400 mt-1">
-            {formatearMoneda(totales.deudaTotal)}
+        <div className="tarjeta p-4">
+          <div className="text-sm text-suave">Deuda con proveedores</div>
+          <div className="text-xl font-semibold text-texto mt-1">
+            {formatearMoneda(totales.deuda)}
           </div>
         </div>
 
-        <div className="bg-[#140e22] border border-white/10 rounded-2xl p-4">
-          <div className="text-xs text-[#8e89a3]">Anticipos a Favor</div>
-          <div className="text-lg sm:text-xl font-extrabold text-[#34d399] mt-1">
-            {formatearMoneda(totales.anticiposTotal)}
+        <div className="tarjeta p-4">
+          <div className="text-sm text-suave">Anticipos a favor</div>
+          <div className="text-xl font-semibold text-positivo mt-1">
+            {formatearMoneda(totales.anticipos)}
           </div>
         </div>
       </div>
 
-      {/* Subnavegación */}
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        {[
-          { id: 'saldos', etiqueta: 'Saldos Cta. Cte.' },
-          { id: 'facturas', etiqueta: `Facturas Compra (${compras.length})` },
-          { id: 'ops', etiqueta: `Órdenes de Pago (${ordenesPago.length})` }
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setSubVista(tab.id)}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-              subVista === tab.id
-                ? 'bg-[#8b5cf6] text-white'
-                : 'bg-[#140e22] text-[#8e89a3] border border-white/10 hover:text-white'
-            }`}
-          >
-            {tab.etiqueta}
-          </button>
-        ))}
+      <Segmentado opciones={opcionesVista} valor={vista} alCambiar={cambiarVista} />
+
+      <div className="relative">
+        <Search className="size-4 text-suave absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <input
+          type="text"
+          value={busqueda}
+          onChange={(e) => cambiarBusqueda(e.target.value)}
+          placeholder={
+            vista === 'proveedores'
+              ? 'Buscar proveedor, CUIT o zona'
+              : 'Buscar por proveedor o número'
+          }
+          className="campo pl-10"
+        />
       </div>
 
-      {/* VISTA 1: SALDOS POR PROVEEDOR */}
-      {subVista === 'saldos' && (
+      {/* VISTA: PROVEEDORES */}
+      {vista === 'proveedores' && (
         <>
-          <div className="relative">
-            <Search className="w-4 h-4 text-[#8e89a3] absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <label className="inline-flex items-center gap-2 text-sm text-suave cursor-pointer">
             <input
-              type="text"
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              placeholder="Buscar proveedor por razón social, CUIT o zona..."
-              className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-[#8e89a3] outline-none"
+              type="checkbox"
+              checked={soloConSaldo}
+              onChange={(e) => {
+                setSoloConSaldo(e.target.checked);
+                setVisibles(PASO);
+              }}
+              className="size-4 accent-marca"
             />
-          </div>
+            <span>Mostrar solo proveedores con saldo</span>
+          </label>
 
-          <div className="bg-[#140e22] border border-white/10 rounded-2xl divide-y divide-white/10 overflow-hidden">
-            {proveedoresFiltrados.map((prov) => (
-              <div
-                key={prov.id}
-                className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              >
-                <div>
-                  <div className="text-sm font-bold text-[#f4f4f6]">
-                    {prov.razonSocial}
-                  </div>
-                  <div className="text-xs text-[#8e89a3]">
-                    CUIT {prov.cuit} · {prov.zona}
-                  </div>
-                  <div className="flex flex-wrap gap-3 mt-1.5 text-xs">
-                    <span>
-                      Deuda:{' '}
-                      <strong
-                        className={
-                          prov.deudaPendiente > 0 ? 'text-rose-400' : 'text-[#8e89a3]'
-                        }
-                      >
-                        {formatearMoneda(prov.deudaPendiente)}
-                      </strong>
-                    </span>
-                    {prov.saldoAnticipo > 0 && (
-                      <span>
-                        Anticipo a favor:{' '}
-                        <strong className="text-[#34d399]">
-                          {formatearMoneda(prov.saldoAnticipo)}
-                        </strong>
-                      </span>
-                    )}
-                  </div>
-                </div>
-
+          {proveedoresFiltrados.length === 0 ? (
+            <div className="tarjeta p-8 text-center text-sm text-suave">
+              No hay proveedores para mostrar con ese filtro.
+            </div>
+          ) : (
+            <div className="tarjeta divide-y divide-linea overflow-hidden">
+              {proveedoresFiltrados.slice(0, visibles).map((prov) => (
                 <button
+                  key={prov.id}
                   type="button"
-                  onClick={() => alPagarProveedor(prov.id)}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#1c1430] hover:bg-[#271d42] border border-white/10 text-xs font-semibold text-[#fbbf24] transition cursor-pointer shrink-0"
+                  onClick={() => setProveedorDetalle(prov)}
+                  className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-campo transition cursor-pointer"
                 >
-                  <Banknote className="w-3.5 h-3.5" />
-                  <span>Emitir OP</span>
+                  <div className="min-w-0">
+                    <div className="font-medium text-texto truncate">
+                      {prov.razonSocial}
+                    </div>
+                    <div className="text-sm text-suave truncate">
+                      CUIT {prov.cuit} · {prov.zona}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="text-right">
+                      <div className="font-semibold text-texto">
+                        {formatearMoneda(prov.deudaPendiente)}
+                      </div>
+                      {prov.saldoAnticipo > 0 && (
+                        <div className="text-sm text-positivo">
+                          Anticipo {formatearMoneda(prov.saldoAnticipo)}
+                        </div>
+                      )}
+                    </div>
+                    <ChevronRight className="size-4 text-suave" />
+                  </div>
                 </button>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </>
       )}
 
-      {/* VISTA 2: HISTORIAL DE FACTURAS DE COMPRA */}
-      {subVista === 'facturas' && (
-        <div className="bg-[#140e22] border border-white/10 rounded-2xl divide-y divide-white/10 overflow-hidden">
-          {compras.map((fc) => (
-            <div key={fc.id} className="p-4 flex items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#8b5cf6]/15 text-[#8b5cf6] font-bold">
-                    {fc.tipoComprobante}
-                  </span>
-                  <span className="text-xs font-mono font-bold text-white">
-                    {fc.numero}
-                  </span>
-                </div>
-                <div className="text-sm font-semibold text-[#f4f4f6] mt-1">
-                  {fc.proveedorNombre}
-                </div>
-                <div className="text-xs text-[#8e89a3]">
-                  Fecha: {fc.fecha} · Neto: {formatearMoneda(fc.totalNeto)} · IVA:{' '}
-                  {formatearMoneda(fc.totalIva)}
-                </div>
-              </div>
+      {/* VISTA: FACTURAS */}
+      {vista === 'facturas' && (
+        <>
+          <Segmentado
+            opciones={[
+              { id: 'pendientes', etiqueta: `Pendientes (${pendientes.length})` },
+              { id: 'todas', etiqueta: 'Todas' }
+            ]}
+            valor={estadoFacturas}
+            alCambiar={(valor) => {
+              setEstadoFacturas(valor);
+              setVisibles(PASO);
+            }}
+          />
 
-              <div className="text-right space-y-1.5">
-                <div className="text-sm font-extrabold text-[#f4f4f6]">
-                  {formatearMoneda(fc.totalFactura)}
-                </div>
-                <div
-                  className={`text-[11px] font-semibold ${
-                    fc.saldoPendiente > 0 ? 'text-rose-400' : 'text-[#34d399]'
-                  }`}
-                >
-                  {fc.saldoPendiente > 0
-                    ? `Debe: ${formatearMoneda(fc.saldoPendiente)}`
-                    : 'Pagada'}
-                </div>
+          {facturasFiltradas.length === 0 ? (
+            <div className="tarjeta p-8 text-center text-sm text-suave">
+              No hay facturas para mostrar. Cargá una con &quot;Nueva compra&quot;.
+            </div>
+          ) : (
+            <div className="tarjeta divide-y divide-linea overflow-hidden">
+              {facturasFiltradas.slice(0, visibles).map((fc) => (
                 <button
+                  key={fc.id}
                   type="button"
                   onClick={() =>
-                    alVerComprobante(
-                      construirVistaFacturaCompra(fc, obtenerBaseLocal())
-                    )
+                    alVerComprobante(construirVistaFacturaCompra(fc, obtenerBaseLocal()))
                   }
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#1c1430] text-[11px] text-[#8e89a3] hover:text-white cursor-pointer"
+                  className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-campo transition cursor-pointer"
                 >
-                  <Printer className="w-3 h-3" />
-                  <span>Ver</span>
+                  <div className="min-w-0">
+                    <div className="font-medium text-texto truncate">
+                      {fc.proveedorNombre}
+                    </div>
+                    <div className="text-sm text-suave truncate">
+                      {fc.tipoComprobante} {fc.numero} · {fc.fecha}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="text-right">
+                      <div className="font-semibold text-texto">
+                        {formatearMoneda(fc.totalFactura)}
+                      </div>
+                      <div
+                        className={`text-sm ${
+                          fc.saldoPendiente > 0 ? 'text-alerta' : 'text-suave'
+                        }`}
+                      >
+                        {fc.saldoPendiente > 0
+                          ? `Debe ${formatearMoneda(fc.saldoPendiente)}`
+                          : 'Pagada'}
+                      </div>
+                    </div>
+                    <ChevronRight className="size-4 text-suave" />
+                  </div>
                 </button>
-              </div>
+              ))}
             </div>
-          ))}
-        </div>
+          )}
+        </>
       )}
 
-      {/* VISTA 3: HISTORIAL DE ÓRDENES DE PAGO */}
-      {subVista === 'ops' && (
-        <div className="bg-[#140e22] border border-white/10 rounded-2xl divide-y divide-white/10 overflow-hidden">
-          {ordenesPago.map((op) => (
-            <div key={op.id} className="p-4 flex items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                      op.tipo === 'Anticipo a Proveedor'
-                        ? 'bg-emerald-500/15 text-[#34d399]'
-                        : 'bg-amber-400/15 text-amber-400'
-                    }`}
-                  >
-                    {op.tipo}
-                  </span>
-                  <span className="text-xs font-mono font-bold text-white">
-                    {op.numero}
-                  </span>
-                </div>
-                <div className="text-sm font-semibold text-[#f4f4f6] mt-1">
-                  {op.proveedorNombre}
-                </div>
-                <div className="text-xs text-[#8e89a3]">
-                  {op.fecha} · {op.medioPago} · {op.observacion}
-                </div>
-              </div>
-
-              <div className="text-right space-y-1.5">
-                <div className="text-sm font-extrabold text-[#fbbf24]">
-                  {formatearMoneda(op.montoTotal)}
-                </div>
+      {/* VISTA: PAGOS (ÓRDENES DE PAGO) */}
+      {vista === 'pagos' && (
+        <>
+          {pagosFiltrados.length === 0 ? (
+            <div className="tarjeta p-8 text-center text-sm text-suave">
+              Todavía no hay órdenes de pago. Emití una con el botón &quot;Pagar&quot;.
+            </div>
+          ) : (
+            <div className="tarjeta divide-y divide-linea overflow-hidden">
+              {pagosFiltrados.slice(0, visibles).map((op) => (
                 <button
+                  key={op.id}
                   type="button"
                   onClick={() =>
-                    alVerComprobante(
-                      construirVistaOrdenPago(op, obtenerBaseLocal())
-                    )
+                    alVerComprobante(construirVistaOrdenPago(op, obtenerBaseLocal()))
                   }
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#1c1430] text-[11px] text-[#8e89a3] hover:text-white cursor-pointer"
+                  className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-campo transition cursor-pointer"
                 >
-                  <Printer className="w-3 h-3" />
-                  <span>Imprimir OP</span>
+                  <div className="min-w-0">
+                    <div className="font-medium text-texto truncate">
+                      {op.proveedorNombre}
+                    </div>
+                    <div className="text-sm text-suave truncate">
+                      {op.numero} · {op.fecha} · {op.medioPago}
+                      {op.tipo === 'Anticipo a Proveedor' && ' · Anticipo'}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="font-semibold text-texto">
+                      {formatearMoneda(op.montoTotal)}
+                    </div>
+                    <ChevronRight className="size-4 text-suave" />
+                  </div>
                 </button>
-              </div>
+              ))}
             </div>
-          ))}
-        </div>
+          )}
+        </>
       )}
+
+      {((vista === 'proveedores' && proveedoresFiltrados.length > visibles) ||
+        (vista === 'facturas' && facturasFiltradas.length > visibles) ||
+        (vista === 'pagos' && pagosFiltrados.length > visibles)) && (
+        <button
+          type="button"
+          onClick={() => setVisibles((n) => n + PASO)}
+          className="btn btn-suave w-full"
+        >
+          Ver más
+        </button>
+      )}
+
+      {/* DETALLE DEL PROVEEDOR */}
+      <PanelDeslizable
+        abierto={Boolean(proveedorDetalle)}
+        alCerrar={() => setProveedorDetalle(null)}
+        titulo={proveedorDetalle ? proveedorDetalle.razonSocial : ''}
+        subtitulo={
+          proveedorDetalle
+            ? `CUIT ${proveedorDetalle.cuit} · ${proveedorDetalle.zona}`
+            : ''
+        }
+        anchoMaximo="max-w-lg"
+      >
+        {proveedorDetalle && (
+          <div className="space-y-4">
+            <div className="tarjeta p-4 space-y-2">
+              <Dato
+                etiqueta="Deuda"
+                valor={formatearMoneda(proveedorDetalle.deudaPendiente)}
+              />
+              <Dato
+                etiqueta="Anticipo a favor"
+                valor={formatearMoneda(proveedorDetalle.saldoAnticipo)}
+                clase={proveedorDetalle.saldoAnticipo > 0 ? 'text-positivo' : 'text-texto'}
+              />
+              <Dato
+                etiqueta="Total comprado"
+                valor={formatearMoneda(proveedorDetalle.totalComprado)}
+              />
+            </div>
+
+            <div>
+              <div className="text-sm font-medium text-suave mb-2">
+                Facturas pendientes ({facturasDelProveedor.length})
+              </div>
+
+              {facturasDelProveedor.length === 0 ? (
+                <div className="text-sm text-suave">No hay facturas pendientes.</div>
+              ) : (
+                <div className="tarjeta divide-y divide-linea overflow-hidden">
+                  {facturasDelProveedor.map((fc) => (
+                    <div
+                      key={fc.id}
+                      className="p-3.5 flex items-center justify-between gap-3 text-sm"
+                    >
+                      <div>
+                        <div className="text-texto">
+                          {fc.tipoComprobante} {fc.numero}
+                        </div>
+                        <div className="text-suave">{fc.fecha}</div>
+                      </div>
+                      <span className="font-semibold text-alerta">
+                        {formatearMoneda(fc.saldoPendiente)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => pagarDesdeDetalle(proveedorDetalle.id)}
+              className="btn btn-primario w-full py-3"
+            >
+              <Banknote className="size-4" />
+              <span>Pagar a este proveedor</span>
+            </button>
+          </div>
+        )}
+      </PanelDeslizable>
     </div>
   );
 };

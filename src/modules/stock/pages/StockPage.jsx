@@ -1,15 +1,14 @@
 /**
  * ============================================================================
  * ARCHIVO: src/modules/stock/pages/StockPage.jsx
- * DESCRIPCIÓN: Página principal del módulo Stock y ABM de Artículos.
- * Contiene únicamente la estructura visual (UI) y conecta los componentes
- * de listado, alta manual, gastos de taller, Excel y trazabilidad.
+ * DESCRIPCIÓN: Pantalla de Stock. Muestra solamente la lista de equipos. Para
+ * cargar algo (equipo nuevo, Excel o gasto) se usa el botón (+); al tocar un
+ * equipo se abre su ficha con la trazabilidad y las acciones.
  * ============================================================================
  */
 
 import { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Plus, FileSpreadsheet, Wrench } from 'lucide-react';
 import { obtenerArticulosConMetricas } from '../services/stockService';
 import { ListaStock } from '../components/ListaStock';
 import { FormularioArticuloSheet } from '../components/FormularioArticuloSheet';
@@ -21,13 +20,12 @@ export const StockPage = () => {
   const location = useLocation();
   const [articulos, setArticulos] = useState([]);
 
-  // Estados de apertura de los paneles deslizables
   const [sheetArticuloAbierto, setSheetArticuloAbierto] = useState(false);
   const [equipoEnEdicion, setEquipoEnEdicion] = useState(null);
   const [sheetExcelAbierto, setSheetExcelAbierto] = useState(false);
   const [sheetGastoAbierto, setSheetGastoAbierto] = useState(false);
   const [equipoParaGastoId, setEquipoParaGastoId] = useState('');
-  const [trazaEquipoId, setTrazaEquipoId] = useState(null);
+  const [fichaEquipoId, setFichaEquipoId] = useState(null);
 
   const cargarStock = () => {
     setArticulos(obtenerArticulosConMetricas());
@@ -39,7 +37,7 @@ export const StockPage = () => {
     return () => window.removeEventListener('eprimo-db-actualizada', cargarStock);
   }, []);
 
-  // Escucha accesos directos enviados desde el botón flotante (+)
+  // Acciones que llegan desde el botón flotante (+)
   useEffect(() => {
     const accion = location.state?.accionInicial;
     if (accion === 'nuevo-equipo') {
@@ -53,71 +51,34 @@ export const StockPage = () => {
     }
   }, [location.state]);
 
+  // Desde la ficha: pasar a cargar un gasto del equipo
+  const cargarGastoDesdeFicha = (id) => {
+    setFichaEquipoId(null);
+    setEquipoParaGastoId(id);
+    setSheetGastoAbierto(true);
+  };
+
+  // Desde la ficha: pasar a editar el equipo
+  const editarDesdeFicha = (equipo) => {
+    setFichaEquipoId(null);
+    setEquipoEnEdicion(equipo);
+    setSheetArticuloAbierto(true);
+  };
+
   return (
     <div className="max-w-3xl mx-auto px-4 space-y-5">
-      {/* Cabecera de la vista */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#f4f4f6]">
-            Stock y Trazabilidad
-          </h1>
-          <p className="text-xs text-[#8e89a3]">
-            ABM de artículos, control por IMEI y gastos de taller
-          </p>
-        </div>
+      <h1 className="text-2xl font-semibold text-texto">Stock</h1>
 
-        {/* Botonera superior */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setSheetExcelAbierto(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#1c1430] hover:bg-[#261c40] border border-white/10 text-xs font-semibold text-[#f4f4f6] transition cursor-pointer"
-          >
-            <FileSpreadsheet className="w-4 h-4 text-[#34d399]" />
-            <span>Excel</span>
-          </button>
+      <ListaStock articulos={articulos} alAbrirEquipo={setFichaEquipoId} />
 
-          <button
-            type="button"
-            onClick={() => {
-              setEquipoParaGastoId('');
-              setSheetGastoAbierto(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#1c1430] hover:bg-[#261c40] border border-white/10 text-xs font-semibold text-amber-400 transition cursor-pointer"
-          >
-            <Wrench className="w-4 h-4" />
-            <span>+ Gasto</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setEquipoEnEdicion(null);
-              setSheetArticuloAbierto(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#8b5cf6] hover:bg-[#7c3aed] text-xs font-semibold text-white transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Nuevo</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Listado principal con buscador y filtros */}
-      <ListaStock
-        articulos={articulos}
-        alVerTrazabilidad={(id) => setTrazaEquipoId(id)}
-        alAgregarGasto={(id) => {
-          setEquipoParaGastoId(id);
-          setSheetGastoAbierto(true);
-        }}
-        alEditarEquipo={(equipo) => {
-          setEquipoEnEdicion(equipo);
-          setSheetArticuloAbierto(true);
-        }}
+      <TrazabilidadSheet
+        abierto={Boolean(fichaEquipoId)}
+        alCerrar={() => setFichaEquipoId(null)}
+        articuloId={fichaEquipoId}
+        alAgregarGasto={cargarGastoDesdeFicha}
+        alEditar={editarDesdeFicha}
       />
 
-      {/* Paneles deslizables (Modales) */}
       <FormularioArticuloSheet
         abierto={sheetArticuloAbierto}
         alCerrar={() => setSheetArticuloAbierto(false)}
@@ -135,15 +96,10 @@ export const StockPage = () => {
       <GastoDispositivoSheet
         abierto={sheetGastoAbierto}
         alCerrar={() => setSheetGastoAbierto(false)}
+        modo="equipo"
         articulos={articulos}
         articuloPreseleccionadoId={equipoParaGastoId}
         alGuardarExito={cargarStock}
-      />
-
-      <TrazabilidadSheet
-        abierto={Boolean(trazaEquipoId)}
-        alCerrar={() => setTrazaEquipoId(null)}
-        articuloId={trazaEquipoId}
       />
     </div>
   );

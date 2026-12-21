@@ -1,144 +1,151 @@
 /**
  * ============================================================================
  * ARCHIVO: src/modules/reportes/components/SegmentacionClientesPanel.jsx
- * DESCRIPCIÓN: Análisis de comportamiento y perfil de clientes:
- * - Ticket promedio del día y ticket promedio histórico.
- * - Frecuencia de recompra promedio en días.
- * - Segmentación por Zona geográfica y por Rango de Edad.
+ * DESCRIPCIÓN: Cómo compran los clientes: ticket promedio, cada cuánto
+ * recompran, de qué zona son y qué edades tienen.
  * ============================================================================
  */
 
-import { MapPin, Repeat, Users } from 'lucide-react';
+import { useState } from 'react';
 import { formatearMoneda } from '../../shared/services/baseDatosLocalService';
 
+const ZONAS_VISIBLES = 6;
+
+// Fila con barra proporcional (zona o rango de edad)
+const FilaBarra = ({ titulo, detalle, monto, porcentaje }) => (
+  <div className="space-y-1.5">
+    <div className="flex justify-between items-baseline gap-3 text-sm">
+      <span className="text-texto">
+        {titulo} <span className="text-suave">{detalle}</span>
+      </span>
+      <span className="font-medium text-texto shrink-0">{formatearMoneda(monto)}</span>
+    </div>
+    <div className="h-1.5 bg-campo rounded-full overflow-hidden">
+      <div
+        className="h-full bg-marca rounded-full"
+        style={{ width: `${porcentaje}%` }}
+      />
+    </div>
+  </div>
+);
+
 export const SegmentacionClientesPanel = ({ kpis, segmentacion }) => {
-  const maxFacturadoZona = Math.max(
-    1,
-    ...segmentacion.segmentacionZonas.map((z) => z.facturado)
-  );
+  const [verTodasLasZonas, setVerTodasLasZonas] = useState(false);
+
+  const zonas = verTodasLasZonas
+    ? segmentacion.segmentacionZonas
+    : segmentacion.segmentacionZonas.slice(0, ZONAS_VISIBLES);
+
+  const maxZona = Math.max(1, ...segmentacion.segmentacionZonas.map((z) => z.facturado));
+  const maxEdad = Math.max(1, ...segmentacion.rangosEdad.map((r) => r.facturado));
 
   return (
     <div className="space-y-4">
-      {/* KPIs de Ticket Promedio y Frecuencia de Recompra */}
+      {/* Tres números clave */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="bg-[#140e22] border border-white/10 rounded-2xl p-4">
-          <div className="text-xs text-[#8e89a3]">Ticket Promedio del Día</div>
-          <div className="text-lg font-extrabold text-[#34d399] mt-1">
+        <div className="tarjeta p-4">
+          <div className="text-sm text-suave">Ticket de hoy</div>
+          <div className="text-xl font-semibold text-texto mt-1">
             {formatearMoneda(kpis.ticketPromedioDia)}
           </div>
-          <div className="text-[11px] text-[#8e89a3] mt-0.5">
-            {kpis.cantidadVentasDia} operación(es) hoy
+          <div className="text-sm text-suave mt-1">
+            {kpis.cantidadVentasDia} venta(s) hoy
           </div>
         </div>
 
-        <div className="bg-[#140e22] border border-white/10 rounded-2xl p-4">
-          <div className="text-xs text-[#8e89a3]">Ticket Promedio General</div>
-          <div className="text-lg font-extrabold text-[#f4f4f6] mt-1">
+        <div className="tarjeta p-4">
+          <div className="text-sm text-suave">Ticket promedio</div>
+          <div className="text-xl font-semibold text-texto mt-1">
             {formatearMoneda(kpis.ticketPromedioGeneral)}
           </div>
-          <div className="text-[11px] text-[#8e89a3] mt-0.5">
-            Promedio por factura emitida
-          </div>
+          <div className="text-sm text-suave mt-1">Por factura emitida</div>
         </div>
 
-        <div className="bg-[#140e22] border border-white/10 rounded-2xl p-4">
-          <div className="text-xs text-[#8e89a3]">Frecuencia de Recompra</div>
-          <div className="text-lg font-extrabold text-[#8b5cf6] mt-1">
+        <div className="tarjeta p-4">
+          <div className="text-sm text-suave">Recompra</div>
+          <div className="text-xl font-semibold text-texto mt-1">
             {segmentacion.frecuenciaRecompraGlobalDias !== null
               ? `Cada ${segmentacion.frecuenciaRecompraGlobalDias} días`
-              : 'Sin recompras aún'}
+              : 'Sin datos'}
           </div>
-          <div className="text-[11px] text-[#8e89a3] mt-0.5">
-            Intervalo promedio entre compras
+          <div className="text-sm text-suave mt-1">
+            {segmentacion.frecuenciaRecompraGlobalDias !== null
+              ? 'Tiempo promedio entre compras'
+              : 'Aún no hay clientes que hayan vuelto a comprar'}
           </div>
         </div>
       </div>
 
-      {/* Distribución por Zona Geográfica */}
-      <div className="bg-[#140e22] border border-white/10 rounded-2xl p-4 space-y-3">
-        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8e89a3]">
-          <MapPin className="w-4 h-4 text-[#8b5cf6]" />
-          <span>Segmentación por Zona / Localidad</span>
-        </div>
+      {/* Zonas */}
+      <div className="tarjeta p-4 space-y-4">
+        <h2 className="font-semibold text-texto">Ventas por zona</h2>
 
-        <div className="space-y-3">
-          {segmentacion.segmentacionZonas.map((z) => {
-            const anchoPct = Math.round((z.facturado / maxFacturadoZona) * 100);
-            return (
-              <div key={z.zona} className="space-y-1 text-xs">
-                <div className="flex justify-between">
-                  <span className="font-semibold text-[#f4f4f6]">
-                    {z.zona}{' '}
-                    <span className="text-[#8e89a3] font-normal">
-                      ({z.clientes} cliente/s · {z.operaciones} op.)
-                    </span>
-                  </span>
-                  <strong className="text-[#34d399]">
-                    {formatearMoneda(z.facturado)}
-                  </strong>
-                </div>
-                <div className="w-full h-2 bg-[#0c0814] rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-[#8b5cf6] rounded-full"
-                    style={{ width: `${anchoPct}%` }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        {segmentacion.segmentacionZonas.length === 0 ? (
+          <div className="text-sm text-suave">Todavía no hay clientes cargados.</div>
+        ) : (
+          <>
+            {zonas.map((z) => (
+              <FilaBarra
+                key={z.zona}
+                titulo={z.zona}
+                detalle={`· ${z.clientes} cliente(s)`}
+                monto={z.facturado}
+                porcentaje={Math.round((z.facturado / maxZona) * 100)}
+              />
+            ))}
+
+            {segmentacion.segmentacionZonas.length > ZONAS_VISIBLES && (
+              <button
+                type="button"
+                onClick={() => setVerTodasLasZonas((v) => !v)}
+                className="text-sm font-medium text-marca hover:underline cursor-pointer"
+              >
+                {verTodasLasZonas ? 'Ver menos' : 'Ver todas las zonas'}
+              </button>
+            )}
+          </>
+        )}
       </div>
 
-      {/* Distribución por Rango de Edad */}
-      <div className="bg-[#140e22] border border-white/10 rounded-2xl p-4 space-y-3">
-        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8e89a3]">
-          <Users className="w-4 h-4 text-[#34d399]" />
-          <span>Segmentación por Rango Etario</span>
-        </div>
+      {/* Edades */}
+      <div className="tarjeta p-4 space-y-4">
+        <h2 className="font-semibold text-texto">Ventas por edad</h2>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          {segmentacion.rangosEdad.map((r) => (
-            <div
-              key={r.rango}
-              className="bg-[#0c0814] border border-white/10 rounded-xl p-3 space-y-1"
-            >
-              <div className="text-xs font-bold text-[#f4f4f6]">{r.rango}</div>
-              <div className="text-[11px] text-[#8e89a3]">
-                {r.clientes} cliente(s)
-              </div>
-              <div className="text-xs font-extrabold text-[#34d399]">
-                {formatearMoneda(r.facturado)}
-              </div>
-            </div>
-          ))}
-        </div>
+        {segmentacion.rangosEdad.map((r) => (
+          <FilaBarra
+            key={r.rango}
+            titulo={r.rango}
+            detalle={`· ${r.clientes} cliente(s)`}
+            monto={r.facturado}
+            porcentaje={Math.round((r.facturado / maxEdad) * 100)}
+          />
+        ))}
       </div>
 
-      {/* Detalle de Clientes Recurrentes */}
+      {/* Clientes que vuelven a comprar */}
       {segmentacion.clientesRecompra.length > 0 && (
-        <div className="bg-[#140e22] border border-white/10 rounded-2xl overflow-hidden">
-          <div className="px-4 py-3 border-b border-white/10 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8e89a3]">
-            <Repeat className="w-4 h-4 text-amber-400" />
-            <span>Clientes con Recompra Activa</span>
-          </div>
+        <div className="tarjeta overflow-hidden">
+          <h2 className="px-4 pt-4 pb-3 font-semibold text-texto">
+            Clientes que vuelven a comprar
+          </h2>
 
-          <div className="divide-y divide-white/10">
+          <div className="divide-y divide-linea border-t border-linea">
             {segmentacion.clientesRecompra.map((cli) => (
               <div
                 key={cli.id}
-                className="px-4 py-3 flex items-center justify-between text-xs"
+                className="px-4 py-3 flex items-center justify-between gap-3"
               >
                 <div>
-                  <div className="font-bold text-[#f4f4f6]">{cli.nombre}</div>
-                  <div className="text-[#8e89a3]">
-                    {cli.zona} · {cli.cantidadCompras} compras registradas
+                  <div className="font-medium text-texto">{cli.nombre}</div>
+                  <div className="text-sm text-suave">
+                    {cli.zona} · {cli.cantidadCompras} compras
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="font-bold text-[#8b5cf6]">
+                  <div className="font-medium text-texto">
                     Cada {cli.frecuenciaDias} días
                   </div>
-                  <div className="text-[11px] text-[#34d399]">
+                  <div className="text-sm text-suave">
                     {formatearMoneda(cli.totalFacturado)}
                   </div>
                 </div>
