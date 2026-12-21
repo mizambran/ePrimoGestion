@@ -1,129 +1,124 @@
 /**
  * ============================================================================
  * ARCHIVO: src/modules/reportes/components/EstadoResultadosCard.jsx
- * DESCRIPCIÓN: Componente visual del Estado de Resultados (EERR).
- * Muestra ingresos netos, costo de mercadería vendida (compra + taller),
- * utilidad bruta, gastos operativos agrupados por cuenta contable y
- * resultado neto final del período seleccionado.
+ * DESCRIPCIÓN: Estado de Resultados en lenguaje simple: ventas, costo de los
+ * equipos vendidos (compra + taller), gastos del negocio y ganancia neta.
+ * El detalle de gastos se despliega al tocarlo.
  * ============================================================================
  */
 
+import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { formatearMoneda } from '../../shared/services/baseDatosLocalService';
 
+const Fila = ({ etiqueta, valor, nota, fuerte = false, resta = false }) => (
+  <div
+    className={`px-4 py-3 flex justify-between items-baseline gap-3 ${
+      fuerte ? 'bg-campo' : ''
+    }`}
+  >
+    <div>
+      <span className={fuerte ? 'font-semibold text-texto' : 'text-suave'}>
+        {etiqueta}
+      </span>
+      {nota && <span className="ml-2 text-sm text-suave">{nota}</span>}
+    </div>
+    <span className={fuerte ? 'font-semibold text-texto' : 'text-texto'}>
+      {resta ? '- ' : ''}
+      {formatearMoneda(valor)}
+    </span>
+  </div>
+);
+
 export const EstadoResultadosCard = ({ eerr }) => {
-  const esPositivo = eerr.resultadoNeto >= 0;
+  const [verGastos, setVerGastos] = useState(false);
+  const positivo = eerr.resultadoNeto >= 0;
 
   return (
-    <div className="bg-[#140e22] border border-white/10 rounded-2xl overflow-hidden">
-      <div className="px-4 py-3.5 border-b border-white/10 flex items-center justify-between">
-        <div>
-          <h2 className="text-sm font-bold text-[#f4f4f6]">
-            Estado de Resultados (EERR)
-          </h2>
-          <p className="text-[11px] text-[#8e89a3]">
-            Devengado s/ ventas netas, CMV real (compra + taller) y gastos operativos
-          </p>
-        </div>
-
-        <span
-          className={`text-xs font-bold px-2.5 py-1 rounded-full ${
-            esPositivo
-              ? 'bg-[#34d399]/15 text-[#34d399]'
-              : 'bg-rose-500/15 text-rose-400'
-          }`}
-        >
-          Margen Neto: {eerr.margenNetoPct}%
-        </span>
-      </div>
-
-      <div className="divide-y divide-white/10 text-xs">
-        {/* Ingresos */}
-        <div className="px-4 py-3 flex justify-between items-center">
-          <span className="text-[#8e89a3]">(+) Ventas Brutas Facturadas</span>
-          <span className="font-semibold text-[#f4f4f6]">
-            {formatearMoneda(eerr.ingresosBrutos)}
-          </span>
-        </div>
+    <div className="tarjeta overflow-hidden">
+      <div className="divide-y divide-linea text-base">
+        <Fila etiqueta="Ventas facturadas" valor={eerr.ingresosBrutos} />
 
         {eerr.devolucionesNc > 0 && (
-          <div className="px-4 py-2.5 flex justify-between items-center bg-[#1c1430]/30">
-            <span className="text-[#8e89a3]">(-) Notas de Crédito / Devoluciones</span>
-            <span className="font-semibold text-rose-400">
-              - {formatearMoneda(eerr.devolucionesNc)}
-            </span>
-          </div>
+          <Fila
+            etiqueta="Notas de crédito y devoluciones"
+            valor={eerr.devolucionesNc}
+            resta
+          />
         )}
 
-        <div className="px-4 py-3 flex justify-between items-center bg-[#1c1430]/60 font-bold">
-          <span className="text-[#f4f4f6]">(=) Ventas Netas</span>
-          <span className="text-[#f4f4f6]">
-            {formatearMoneda(eerr.ventasNetas)}
-          </span>
-        </div>
+        <Fila etiqueta="Ventas netas" valor={eerr.ventasNetas} fuerte />
 
-        {/* CMV */}
-        <div className="px-4 py-3 flex justify-between items-center">
-          <span className="text-[#8e89a3]">
-            (-) Costo de Mercadería Vendida (CMV + Taller)
-          </span>
-          <span className="font-semibold text-amber-400">
-            - {formatearMoneda(eerr.cmvTotal)}
-          </span>
-        </div>
+        <Fila
+          etiqueta="Costo de los equipos vendidos"
+          nota="compra + taller"
+          valor={eerr.cmvTotal}
+          resta
+        />
 
-        {/* Utilidad Bruta */}
-        <div className="px-4 py-3.5 flex justify-between items-center bg-[#1c1430]/60">
-          <div>
-            <span className="font-bold text-[#f4f4f6]">(=) Utilidad Bruta</span>
-            <span className="ml-2 text-[11px] text-[#8b5cf6] font-semibold">
-              ({eerr.margenBrutoPct}% s/ ventas)
+        <Fila
+          etiqueta="Ganancia bruta"
+          nota={`${eerr.margenBrutoPct}% de las ventas`}
+          valor={eerr.utilidadBruta}
+          fuerte
+        />
+
+        {/* Gastos del negocio: se despliegan al tocar */}
+        <div>
+          <button
+            type="button"
+            onClick={() => setVerGastos((v) => !v)}
+            aria-expanded={verGastos}
+            className="w-full px-4 py-3 flex justify-between items-center gap-3 hover:bg-campo transition cursor-pointer text-left"
+          >
+            <span className="flex items-center gap-1.5 text-suave">
+              Gastos del negocio
+              <ChevronDown
+                className={`size-4 transition-transform ${
+                  verGastos ? 'rotate-180' : ''
+                }`}
+              />
             </span>
-          </div>
-          <span className="text-sm font-extrabold text-[#34d399]">
-            {formatearMoneda(eerr.utilidadBruta)}
-          </span>
-        </div>
-
-        {/* Desglose de Gastos Operativos / Estructura */}
-        <div className="px-4 py-3 space-y-2">
-          <div className="flex justify-between items-center font-semibold text-[#8e89a3]">
-            <span>(-) Gastos Operativos y de Estructura</span>
-            <span className="text-rose-400">
+            <span className="text-texto">
               - {formatearMoneda(eerr.totalGastosOperativos)}
             </span>
-          </div>
+          </button>
 
-          {eerr.desgloseGastos.length === 0 ? (
-            <div className="text-[11px] text-[#8e89a3] pl-3">
-              Sin gastos generales imputados en el período.
-            </div>
-          ) : (
-            <div className="space-y-1.5 pl-3 border-l-2 border-white/10">
-              {eerr.desgloseGastos.map((cta) => (
-                <div
-                  key={cta.codigo}
-                  className="flex justify-between text-[11px] text-[#8e89a3]"
-                >
-                  <span>
-                    {cta.codigo} · {cta.nombre}
-                  </span>
-                  <span className="text-[#f4f4f6]">
-                    {formatearMoneda(cta.total)}
-                  </span>
+          {verGastos && (
+            <div className="px-4 pb-3 space-y-2">
+              {eerr.desgloseGastos.length === 0 ? (
+                <div className="text-sm text-suave">
+                  No hay gastos cargados en este período. Podés cargarlos desde el
+                  botón +.
                 </div>
-              ))}
+              ) : (
+                eerr.desgloseGastos.map((cuenta) => (
+                  <div
+                    key={cuenta.codigo}
+                    className="flex justify-between text-sm pl-3 border-l-2 border-linea"
+                  >
+                    <span className="text-suave">{cuenta.nombre}</span>
+                    <span className="text-texto">
+                      {formatearMoneda(cuenta.total)}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
           )}
         </div>
 
-        {/* Resultado Neto */}
-        <div className="px-4 py-4 flex justify-between items-center bg-[#0c0814]">
-          <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wide text-[#f4f4f6]">
-            (=) Resultado Neto Final
-          </span>
+        {/* Resultado final */}
+        <div className="px-4 py-4 flex justify-between items-baseline gap-3 bg-campo">
+          <div>
+            <span className="font-semibold text-texto">Ganancia neta</span>
+            <span className="ml-2 text-sm text-suave">
+              {eerr.margenNetoPct}% de las ventas
+            </span>
+          </div>
           <span
-            className={`text-lg sm:text-xl font-extrabold ${
-              esPositivo ? 'text-[#34d399]' : 'text-rose-400'
+            className={`text-xl font-semibold ${
+              positivo ? 'text-positivo' : 'text-negativo'
             }`}
           >
             {formatearMoneda(eerr.resultadoNeto)}

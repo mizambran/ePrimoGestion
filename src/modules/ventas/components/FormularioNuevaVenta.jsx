@@ -1,30 +1,24 @@
 /**
  * ============================================================================
  * ARCHIVO: src/modules/ventas/components/FormularioNuevaVenta.jsx
- * DESCRIPCIÓN: Formulario de facturación y ventas. Incluye:
- * - Selección de Factura A o Factura B.
- * - Alta rápida de cliente nuevo sin salir de la pantalla de venta.
- * - Toma de celular usado en Permuta (entra automáticamente a Stock).
- * - Cálculo en vivo de intereses de tarjeta, cuotas semanales CC y margen neto.
+ * DESCRIPCIÓN: Venta en 3 pasos, una cosa por pantalla:
+ *   1) Cliente (existente o alta rápida, sin salir de la venta).
+ *   2) Venta (equipo del stock u otro concepto, precio y permuta). Si se
+ *      recibe un celular en permuta, entra solo al stock en estado "En Taller".
+ *   3) Cobro (forma de pago, comprobante y resumen con el margen).
  * ============================================================================
  */
 
-import { useState, useEffect, useMemo } from 'react';
-import Swal from 'sweetalert2';
-import {
-  UserPlus,
-  Users,
-  ArrowLeftRight,
-  CheckCircle2,
-  Smartphone
-} from 'lucide-react';
+import { useState, useMemo } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import {
   formatearMoneda,
   obtenerFechaHoy
 } from '../../shared/services/baseDatosLocalService';
+import { Segmentado } from '../../shared/components/Segmentado';
 import { registrarNuevaVenta } from '../services/ventasService';
 
-// Coeficientes de recargo según cantidad de cuotas con Tarjeta de Crédito
+// Recargo según la cantidad de cuotas con tarjeta de crédito
 const RECARGOS_TARJETA = {
   1: 0,
   3: 0.15,
@@ -33,17 +27,36 @@ const RECARGOS_TARJETA = {
   18: 0.65
 };
 
+const PASOS = ['Cliente', 'Venta', 'Cobro'];
+
+const OPCIONES_CLIENTE = [
+  { id: 'existente', etiqueta: 'Cliente existente' },
+  { id: 'nuevo', etiqueta: 'Cliente nuevo' }
+];
+
+const OPCIONES_PRODUCTO = [
+  { id: 'equipo', etiqueta: 'Equipo del stock' },
+  { id: 'libre', etiqueta: 'Accesorio u otro' }
+];
+
+const Linea = ({ etiqueta, valor, clase = 'text-texto' }) => (
+  <div className="flex justify-between gap-3 text-sm">
+    <span className="text-suave">{etiqueta}</span>
+    <span className={clase}>{valor}</span>
+  </div>
+);
+
 export const FormularioNuevaVenta = ({
   equiposDisponibles,
   clientes,
   alVentaRegistrada
 }) => {
-  const [tipoComprobante, setTipoComprobante] = useState('Factura B');
-  const [fecha, setFecha] = useState(obtenerFechaHoy());
+  const [paso, setPaso] = useState(1);
+  const [error, setError] = useState('');
 
-  // Estado del Cliente (Existente vs Alta Rápida al Facturar)
-  const [esClienteNuevo, setEsClienteNuevo] = useState(false);
-  const [clienteId, setClienteId] = useState(clientes[0]?.id || 'C01');
+  // Paso 1: cliente
+  const [clienteModo, setClienteModo] = useState('existente');
+  const [clienteId, setClienteId] = useState(clientes[0]?.id || '');
   const [nuevoCliente, setNuevoCliente] = useState({
     nombre: '',
     dniCuit: '',
@@ -52,13 +65,11 @@ export const FormularioNuevaVenta = ({
     zona: 'San Miguel Centro'
   });
 
-  // Estado del Producto (Equipo en Stock vs Concepto Libre)
-  const [esVentaLibre, setEsVentaLibre] = useState(false);
-  const [articuloId, setArticuloId] = useState('');
+  // Paso 2: venta
+  const [productoModo, setProductoModo] = useState('equipo');
+  const [articuloId, setArticuloId] = useState(equiposDisponibles[0]?.id || '');
   const [conceptoLibre, setConceptoLibre] = useState('');
-  const [precioBase, setPrecioBase] = useState(0);
-
-  // Estado de Permuta (Toma de equipo usado como parte de pago)
+  const [precioBase, setPrecioBase] = useState(equiposDisponibles[0]?.precioVenta || 0);
   const [tienePermuta, setTienePermuta] = useState(false);
   const [permuta, setPermuta] = useState({
     marca: 'Apple',
@@ -68,48 +79,48 @@ export const FormularioNuevaVenta = ({
     precioReventa: ''
   });
 
-  // Estado de Forma de Pago
+  // Paso 3: cobro
+  const [tipoComprobante, setTipoComprobante] = useState('Factura B');
+  const [fecha, setFecha] = useState(obtenerFechaHoy());
   const [medioPago, setMedioPago] = useState('Transferencia');
   const [cuotasTarjeta, setCuotasTarjeta] = useState(3);
   const [entregaInicial, setEntregaInicial] = useState(0);
   const [semanas, setSemanas] = useState(5);
 
-  // Selecciona automáticamente el primer equipo disponible al cargar
-  useEffect(() => {
-    if (!esVentaLibre && equiposDisponibles.length > 0 && !articuloId) {
-      const primero = equiposDisponibles[0];
-      setArticuloId(primero.id);
-      setPrecioBase(primero.precioVenta);
-    }
-  }, [equiposDisponibles, esVentaLibre, articuloId]);
+  const esClienteNuevo = clienteModo === 'nuevo';
+  const esVentaLibre = productoModo === 'libre';
+
+  const zonasConocidas = useMemo(
+    () => Array.from(new Set(clientes.map((c) => c.zona).filter(Boolean))),
+    [clientes]
+  );
 
   const equipoSeleccionado = useMemo(
     () => equiposDisponibles.find((e) => e.id === articuloId),
     [equiposDisponibles, articuloId]
   );
 
-  // Actualiza el precio sugerido cuando cambia el equipo elegido
-  const manejarCambioEquipo = (nuevoId) => {
+  const clienteElegido = clientes.find((c) => c.id === clienteId);
+
+  const cambiarEquipo = (nuevoId) => {
     setArticuloId(nuevoId);
     const encontrado = equiposDisponibles.find((e) => e.id === nuevoId);
     setPrecioBase(encontrado ? encontrado.precioVenta : 0);
   };
 
-  // Cálculos financieros en tiempo real
-  const resumenCalculos = useMemo(() => {
+  // Cálculos en vivo: recargo, permuta, total y cuota semanal
+  const calculos = useMemo(() => {
     const base = Number(precioBase || 0);
-    const coef =
+    const coeficiente =
       medioPago === 'Tarjeta Crédito' ? RECARGOS_TARJETA[cuotasTarjeta] || 0 : 0;
-    const interes = Math.round(base * coef);
+    const interes = Math.round(base * coeficiente);
     const totalComprobante = base + interes;
     const descuentoPermuta = tienePermuta ? Number(permuta.valorToma || 0) : 0;
     const totalNetoCobrar = Math.max(0, totalComprobante - descuentoPermuta);
 
-    // Cálculo de cuota semanal si es Cuenta Corriente
     const saldoCC = Math.max(0, totalNetoCobrar - Number(entregaInicial || 0));
     const valorCuotaSemanal = Math.round(saldoCC / Number(semanas || 5));
 
-    // Margen neto real del equipo vendido
     const costoEquipo = equipoSeleccionado ? equipoSeleccionado.costoTotalReal : 0;
     const margenNeto = totalComprobante - costoEquipo;
 
@@ -133,8 +144,71 @@ export const FormularioNuevaVenta = ({
     equipoSeleccionado
   ]);
 
-  const manejarConfirmarVenta = (e) => {
-    e.preventDefault();
+  // Devuelve un mensaje si el paso actual está incompleto
+  const validarPaso = (numeroPaso) => {
+    if (numeroPaso === 1) {
+      if (esClienteNuevo && !nuevoCliente.nombre.trim()) {
+        return 'Escribí el nombre del cliente nuevo.';
+      }
+      if (!esClienteNuevo && !clienteId) {
+        return 'Elegí un cliente.';
+      }
+    }
+
+    if (numeroPaso === 2) {
+      if (!esVentaLibre && !articuloId) {
+        return 'Elegí un equipo del stock o pasá a "Accesorio u otro".';
+      }
+      if (esVentaLibre && !conceptoLibre.trim()) {
+        return 'Escribí qué se vende.';
+      }
+      if (Number(precioBase) <= 0) {
+        return 'El precio tiene que ser mayor a cero.';
+      }
+      if (tienePermuta) {
+        if (!permuta.modelo.trim() || !permuta.imei.trim()) {
+          return 'Completá el modelo y el IMEI del celular recibido.';
+        }
+        if (Number(permuta.valorToma) <= 0) {
+          return 'Indicá el valor de toma del celular recibido.';
+        }
+      }
+    }
+
+    if (numeroPaso === 3 && medioPago === 'Cuenta Corriente') {
+      if (!esClienteNuevo && clienteElegido?.nombre === 'Consumidor Final') {
+        return 'A Consumidor Final no se le puede vender en cuenta corriente. Volvé al paso 1 y elegí o cargá un cliente.';
+      }
+      if (Number(entregaInicial) > calculos.totalNetoCobrar) {
+        return 'La entrega inicial no puede ser mayor al total a cobrar.';
+      }
+    }
+
+    return '';
+  };
+
+  const avanzar = () => {
+    const mensaje = validarPaso(paso);
+    if (mensaje) {
+      setError(mensaje);
+      return;
+    }
+    setError('');
+    setPaso((p) => p + 1);
+  };
+
+  const retroceder = () => {
+    setError('');
+    setPaso((p) => p - 1);
+  };
+
+  const confirmarVenta = () => {
+    const mensaje = validarPaso(3);
+    if (mensaje) {
+      setError(mensaje);
+      return;
+    }
+
     try {
       const resultado = registrarNuevaVenta({
         tipoComprobante,
@@ -146,7 +220,7 @@ export const FormularioNuevaVenta = ({
         articuloId,
         conceptoLibre,
         precioBase,
-        interes: resumenCalculos.interes,
+        interes: calculos.interes,
         tienePermuta,
         permuta,
         medioPago,
@@ -154,109 +228,66 @@ export const FormularioNuevaVenta = ({
         entregaInicial,
         semanas
       });
-
-      // Reseteamos campos temporales y abrimos el comprobante generado
-      setTienePermuta(false);
-      setPermuta({
-        marca: 'Apple',
-        modelo: '',
-        imei: '',
-        valorToma: '',
-        precioReventa: ''
-      });
-      setEsClienteNuevo(false);
-      setArticuloId('');
-
       alVentaRegistrada(resultado.comprobanteVisual);
-    } catch (error) {
-      Swal.fire({
-        title: 'Revisá los datos de la venta',
-        text: error.message,
-        icon: 'warning',
-        confirmButtonColor: '#8b5cf6',
-        background: '#140e22',
-        color: '#f4f4f6'
-      });
+    } catch (errorVenta) {
+      setError(errorVenta.message);
     }
   };
 
-  return (
-    <form onSubmit={manejarConfirmarVenta} className="space-y-4">
-      {/* BLOQUE 1: TIPO DE COMPROBANTE Y FECHA */}
-      <div className="bg-[#140e22] border border-white/10 rounded-2xl p-4 space-y-3">
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs text-[#8e89a3] mb-1">
-              Comprobante a Emitir
-            </label>
-            <select
-              value={tipoComprobante}
-              onChange={(e) => setTipoComprobante(e.target.value)}
-              className="w-full bg-[#1c1430] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3 py-2.5 text-sm font-semibold text-white outline-none"
-            >
-              <option value="Factura B">Factura B (Cons. Final)</option>
-              <option value="Factura A">Factura A (Resp. Inscripto)</option>
-            </select>
-          </div>
+  const manejarEnvio = (e) => {
+    e.preventDefault();
+    if (paso < 3) avanzar();
+    else confirmarVenta();
+  };
 
-          <div>
-            <label className="block text-xs text-[#8e89a3] mb-1">Fecha</label>
-            <input
-              type="date"
-              value={fecha}
-              onChange={(e) => setFecha(e.target.value)}
-              required
-              className="w-full bg-[#1c1430] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3 py-2.5 text-sm text-white outline-none"
+  return (
+    <form onSubmit={manejarEnvio} className="space-y-5">
+      {/* Indicador de pasos */}
+      <div className="space-y-2">
+        <div className="flex gap-1.5">
+          {PASOS.map((nombre, i) => (
+            <div
+              key={nombre}
+              className={`h-1.5 flex-1 rounded-full ${
+                i + 1 <= paso ? 'bg-marca' : 'bg-campo'
+              }`}
             />
-          </div>
+          ))}
+        </div>
+        <div className="text-sm text-suave">
+          Paso {paso} de {PASOS.length} ·{' '}
+          <span className="text-texto font-medium">{PASOS[paso - 1]}</span>
         </div>
       </div>
 
-      {/* BLOQUE 2: SELECCIÓN O ALTA RÁPIDA DE CLIENTE */}
-      <div className="bg-[#140e22] border border-white/10 rounded-2xl p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#8e89a3]">
-            Datos del Cliente
-          </span>
+      {/* PASO 1: CLIENTE */}
+      {paso === 1 && (
+        <div className="space-y-4">
+          <Segmentado
+            opciones={OPCIONES_CLIENTE}
+            valor={clienteModo}
+            alCambiar={setClienteModo}
+          />
 
-          <button
-            type="button"
-            onClick={() => setEsClienteNuevo(!esClienteNuevo)}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8b5cf6] hover:text-violet-300 bg-[#8b5cf6]/15 px-2.5 py-1 rounded-lg transition cursor-pointer"
-          >
-            {esClienteNuevo ? (
-              <>
-                <Users className="w-3.5 h-3.5" />
-                <span>Elegir existente</span>
-              </>
-            ) : (
-              <>
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>+ Cliente nuevo</span>
-              </>
-            )}
-          </button>
-        </div>
-
-        {!esClienteNuevo ? (
-          <select
-            value={clienteId}
-            onChange={(e) => setClienteId(e.target.value)}
-            className="w-full bg-[#1c1430] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-          >
-            {clientes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.nombre} · DNI/CUIT {c.dniCuit} ({c.zona})
-              </option>
-            ))}
-          </select>
-        ) : (
-          <div className="space-y-3 pt-1">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {!esClienteNuevo ? (
+            <div>
+              <label className="etiqueta">Cliente</label>
+              <select
+                value={clienteId}
+                onChange={(e) => setClienteId(e.target.value)}
+                className="campo"
+              >
+                {clientes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nombre} · DNI/CUIT {c.dniCuit}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="space-y-3">
               <div>
-                <label className="block text-[11px] text-[#8e89a3] mb-1">
-                  Nombre y Apellido / Razón Social *
-                </label>
+                <label className="etiqueta">Nombre y apellido o razón social</label>
                 <input
                   type="text"
                   value={nuevoCliente.nombre}
@@ -264,385 +295,392 @@ export const FormularioNuevaVenta = ({
                     setNuevoCliente({ ...nuevoCliente, nombre: e.target.value })
                   }
                   placeholder="Ej: Mariano Acosta"
-                  required={esClienteNuevo}
-                  className="w-full bg-[#1c1430] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3 py-2 text-sm text-white outline-none"
+                  className="campo"
                 />
               </div>
 
-              <div>
-                <label className="block text-[11px] text-[#8e89a3] mb-1">
-                  DNI / CUIT
-                </label>
-                <input
-                  type="text"
-                  value={nuevoCliente.dniCuit}
-                  onChange={(e) =>
-                    setNuevoCliente({ ...nuevoCliente, dniCuit: e.target.value })
-                  }
-                  placeholder="Ej: 36444555"
-                  className="w-full bg-[#1c1430] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3 py-2 text-sm text-white outline-none"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="etiqueta">DNI o CUIT</label>
+                  <input
+                    type="text"
+                    value={nuevoCliente.dniCuit}
+                    onChange={(e) =>
+                      setNuevoCliente({ ...nuevoCliente, dniCuit: e.target.value })
+                    }
+                    className="campo"
+                  />
+                </div>
+                <div>
+                  <label className="etiqueta">Teléfono</label>
+                  <input
+                    type="text"
+                    value={nuevoCliente.telefono}
+                    onChange={(e) =>
+                      setNuevoCliente({ ...nuevoCliente, telefono: e.target.value })
+                    }
+                    placeholder="381..."
+                    className="campo"
+                  />
+                </div>
               </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="etiqueta">Edad</label>
+                  <input
+                    type="number"
+                    min="16"
+                    max="99"
+                    value={nuevoCliente.edad}
+                    onChange={(e) =>
+                      setNuevoCliente({ ...nuevoCliente, edad: e.target.value })
+                    }
+                    className="campo"
+                  />
+                </div>
+                <div>
+                  <label className="etiqueta">Zona o localidad</label>
+                  <input
+                    type="text"
+                    list="zonas-conocidas"
+                    value={nuevoCliente.zona}
+                    onChange={(e) =>
+                      setNuevoCliente({ ...nuevoCliente, zona: e.target.value })
+                    }
+                    className="campo"
+                  />
+                  <datalist id="zonas-conocidas">
+                    {zonasConocidas.map((z) => (
+                      <option key={z} value={z} />
+                    ))}
+                  </datalist>
+                </div>
+              </div>
+
+              <p className="text-sm text-suave">
+                El cliente queda guardado al confirmar la venta.
+              </p>
             </div>
-
-            <div className="grid grid-cols-3 gap-2.5">
-              <div>
-                <label className="block text-[11px] text-[#8e89a3] mb-1">
-                  Teléfono
-                </label>
-                <input
-                  type="text"
-                  value={nuevoCliente.telefono}
-                  onChange={(e) =>
-                    setNuevoCliente({ ...nuevoCliente, telefono: e.target.value })
-                  }
-                  placeholder="381..."
-                  className="w-full bg-[#1c1430] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3 py-2 text-sm text-white outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] text-[#8e89a3] mb-1">
-                  Edad
-                </label>
-                <input
-                  type="number"
-                  min="16"
-                  max="99"
-                  value={nuevoCliente.edad}
-                  onChange={(e) =>
-                    setNuevoCliente({ ...nuevoCliente, edad: e.target.value })
-                  }
-                  className="w-full bg-[#1c1430] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3 py-2 text-sm text-white outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] text-[#8e89a3] mb-1">
-                  Zona / Localidad
-                </label>
-                <input
-                  type="text"
-                  value={nuevoCliente.zona}
-                  onChange={(e) =>
-                    setNuevoCliente({ ...nuevoCliente, zona: e.target.value })
-                  }
-                  placeholder="Yerba Buena..."
-                  className="w-full bg-[#1c1430] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3 py-2 text-sm text-white outline-none"
-                />
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* BLOQUE 3: EQUIPO A VENDER O CONCEPTO LIBRE */}
-      <div className="bg-[#140e22] border border-white/10 rounded-2xl p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#8e89a3]">
-            Detalle de Venta
-          </span>
-
-          <button
-            type="button"
-            onClick={() => setEsVentaLibre(!esVentaLibre)}
-            className="text-xs text-[#8e89a3] hover:text-white underline cursor-pointer"
-          >
-            {esVentaLibre ? 'Seleccionar equipo por IMEI' : 'Cargar accesorio / concepto libre'}
-          </button>
+          )}
         </div>
+      )}
 
-        {!esVentaLibre ? (
-          <div>
-            <label className="block text-xs text-[#8e89a3] mb-1">
-              Equipo Disponible en Stock ({equiposDisponibles.length})
-            </label>
-            <select
-              value={articuloId}
-              onChange={(e) => manejarCambioEquipo(e.target.value)}
-              required={!esVentaLibre}
-              className="w-full bg-[#1c1430] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-            >
-              {equiposDisponibles.length === 0 ? (
-                <option value="">Sin equipos disponibles en stock</option>
-              ) : (
-                equiposDisponibles.map((eq) => (
-                  <option key={eq.id} value={eq.id}>
-                    {eq.modelo} · IMEI {eq.imei} ({formatearMoneda(eq.precioVenta)})
-                  </option>
-                ))
-              )}
-            </select>
-          </div>
-        ) : (
-          <div>
-            <label className="block text-xs text-[#8e89a3] mb-1">
-              Descripción del Artículo / Servicio
-            </label>
-            <input
-              type="text"
-              value={conceptoLibre}
-              onChange={(e) => setConceptoLibre(e.target.value)}
-              placeholder="Ej: Cargador 20W + Funda MagSafe"
-              required={esVentaLibre}
-              className="w-full bg-[#1c1430] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-            />
-          </div>
-        )}
-
-        <div>
-          <label className="block text-xs text-[#8e89a3] mb-1">
-            Precio Base de Venta ($)
-          </label>
-          <input
-            type="number"
-            min="0"
-            value={precioBase}
-            onChange={(e) => setPrecioBase(e.target.value)}
-            required
-            className="w-full bg-[#1c1430] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm font-bold text-[#f4f4f6] outline-none"
+      {/* PASO 2: VENTA */}
+      {paso === 2 && (
+        <div className="space-y-4">
+          <Segmentado
+            opciones={OPCIONES_PRODUCTO}
+            valor={productoModo}
+            alCambiar={setProductoModo}
           />
-        </div>
-      </div>
 
-      {/* BLOQUE 4: PERMUTA (TOMA DE CELULAR USADO COMO PARTE DE PAGO) */}
-      <div className="bg-[#140e22] border border-white/10 rounded-2xl p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <ArrowLeftRight className="w-4 h-4 text-sky-400" />
-            <span className="text-xs font-bold uppercase tracking-wider text-[#f4f4f6]">
-              ¿Recibe Celular en Permuta?
-            </span>
-          </div>
-
-          <input
-            type="checkbox"
-            checked={tienePermuta}
-            onChange={(e) => setTienePermuta(e.target.checked)}
-            className="w-4 h-4 accent-[#8b5cf6] cursor-pointer"
-          />
-        </div>
-
-        {tienePermuta && (
-          <div className="space-y-3 pt-2 border-t border-white/10">
-            <p className="text-[11px] text-sky-400 flex items-center gap-1.5">
-              <Smartphone className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                El equipo usado ingresará automáticamente al Stock en estado <strong>En Taller</strong>.
-              </span>
-            </p>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div>
-                <label className="block text-[11px] text-[#8e89a3] mb-1">Marca</label>
-                <select
-                  value={permuta.marca}
-                  onChange={(e) =>
-                    setPermuta({ ...permuta, marca: e.target.value })
-                  }
-                  className="w-full bg-[#1c1430] border border-white/10 rounded-xl px-3 py-2 text-xs text-white outline-none"
-                >
-                  <option value="Apple">Apple</option>
-                  <option value="Samsung">Samsung</option>
-                  <option value="Motorola">Motorola</option>
-                  <option value="Xiaomi">Xiaomi</option>
-                </select>
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-[11px] text-[#8e89a3] mb-1">
-                  Modelo Recibido *
-                </label>
-                <input
-                  type="text"
-                  value={permuta.modelo}
-                  onChange={(e) =>
-                    setPermuta({ ...permuta, modelo: e.target.value })
-                  }
-                  placeholder="Ej: iPhone 12 128GB Blue"
-                  required={tienePermuta}
-                  className="w-full bg-[#1c1430] border border-white/10 rounded-xl px-3 py-2 text-xs text-white outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div>
-                <label className="block text-[11px] text-[#8e89a3] mb-1">
-                  IMEI Usado *
-                </label>
-                <input
-                  type="text"
-                  value={permuta.imei}
-                  onChange={(e) =>
-                    setPermuta({ ...permuta, imei: e.target.value })
-                  }
-                  placeholder="15 dígitos"
-                  required={tienePermuta}
-                  className="w-full bg-[#1c1430] border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-white outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] text-[#8e89a3] mb-1">
-                  Valor de Toma ($) *
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  value={permuta.valorToma}
-                  onChange={(e) =>
-                    setPermuta({ ...permuta, valorToma: e.target.value })
-                  }
-                  placeholder="Descuenta del cobro"
-                  required={tienePermuta}
-                  className="w-full bg-[#1c1430] border border-white/10 rounded-xl px-3 py-2 text-xs font-bold text-amber-400 outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] text-[#8e89a3] mb-1">
-                  Precio Reventa Est. ($)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={permuta.precioReventa}
-                  onChange={(e) =>
-                    setPermuta({ ...permuta, precioReventa: e.target.value })
-                  }
-                  placeholder="Sugerido +45%"
-                  className="w-full bg-[#1c1430] border border-white/10 rounded-xl px-3 py-2 text-xs text-white outline-none"
-                />
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* BLOQUE 5: MEDIO DE PAGO Y FINANCIACIÓN */}
-      <div className="bg-[#140e22] border border-white/10 rounded-2xl p-4 space-y-3">
-        <label className="block text-xs font-bold uppercase tracking-wider text-[#8e89a3]">
-          Forma de Cobro
-        </label>
-
-        <select
-          value={medioPago}
-          onChange={(e) => setMedioPago(e.target.value)}
-          className="w-full bg-[#1c1430] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-        >
-          <option value="Efectivo">Efectivo</option>
-          <option value="Transferencia">Transferencia Bancaria</option>
-          <option value="Tarjeta Débito">Tarjeta de Débito</option>
-          <option value="Tarjeta Crédito">Tarjeta de Crédito (1 a 18 cuotas)</option>
-          <option value="Cheque">Cheque</option>
-          <option value="Cuenta Corriente">Cuenta Corriente (Entrega + Cuotas Semanales)</option>
-        </select>
-
-        {medioPago === 'Tarjeta Crédito' && (
-          <div className="grid grid-cols-2 gap-3 pt-1">
+          {!esVentaLibre ? (
             <div>
-              <label className="block text-xs text-[#8e89a3] mb-1">Plan de Cuotas</label>
+              <label className="etiqueta">
+                Equipo disponible ({equiposDisponibles.length})
+              </label>
               <select
-                value={cuotasTarjeta}
-                onChange={(e) => setCuotasTarjeta(Number(e.target.value))}
-                className="w-full bg-[#1c1430] border border-white/10 rounded-xl px-3 py-2 text-sm text-white outline-none"
+                value={articuloId}
+                onChange={(e) => cambiarEquipo(e.target.value)}
+                className="campo"
               >
-                <option value={1}>1 cuota (0%)</option>
-                <option value={3}>3 cuotas (+15%)</option>
-                <option value={6}>6 cuotas (+28%)</option>
-                <option value={12}>12 cuotas (+45%)</option>
-                <option value={18}>18 cuotas (+65%)</option>
+                {equiposDisponibles.length === 0 ? (
+                  <option value="">No hay equipos disponibles</option>
+                ) : (
+                  equiposDisponibles.map((eq) => (
+                    <option key={eq.id} value={eq.id}>
+                      {eq.modelo} · IMEI {eq.imei} · {formatearMoneda(eq.precioVenta)}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
+          ) : (
             <div>
-              <label className="block text-xs text-[#8e89a3] mb-1">Recargo Financiero</label>
+              <label className="etiqueta">Qué se vende</label>
               <input
                 type="text"
-                readOnly
-                value={formatearMoneda(resumenCalculos.interes)}
-                className="w-full bg-[#0c0814] border border-white/10 rounded-xl px-3 py-2 text-sm text-amber-400 font-semibold"
+                value={conceptoLibre}
+                onChange={(e) => setConceptoLibre(e.target.value)}
+                placeholder="Ej: Cargador 20W y funda"
+                className="campo"
               />
             </div>
-          </div>
-        )}
+          )}
 
-        {medioPago === 'Cuenta Corriente' && (
-          <div className="space-y-2 pt-1">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs text-[#8e89a3] mb-1">
-                  Entrega Inicial ($)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={entregaInicial}
-                  onChange={(e) => setEntregaInicial(e.target.value)}
-                  className="w-full bg-[#1c1430] border border-white/10 rounded-xl px-3 py-2 text-sm text-white outline-none"
-                />
+          <div>
+            <label className="etiqueta">Precio ($)</label>
+            <input
+              type="number"
+              min="0"
+              value={precioBase}
+              onChange={(e) => setPrecioBase(e.target.value)}
+              className="campo text-base font-semibold"
+            />
+          </div>
+
+          {/* Permuta */}
+          <label className="tarjeta p-3.5 flex items-center gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={tienePermuta}
+              onChange={(e) => setTienePermuta(e.target.checked)}
+              className="size-4 accent-marca"
+            />
+            <span className="text-sm text-texto">
+              Recibo un celular como parte de pago (permuta)
+            </span>
+          </label>
+
+          {tienePermuta && (
+            <div className="tarjeta p-4 space-y-3">
+              <p className="text-sm text-suave">
+                El celular recibido entra solo al stock, en estado &quot;En taller&quot;,
+                para revisarlo antes de venderlo.
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="etiqueta">Marca</label>
+                  <select
+                    value={permuta.marca}
+                    onChange={(e) => setPermuta({ ...permuta, marca: e.target.value })}
+                    className="campo"
+                  >
+                    <option value="Apple">Apple</option>
+                    <option value="Samsung">Samsung</option>
+                    <option value="Motorola">Motorola</option>
+                    <option value="Xiaomi">Xiaomi</option>
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="etiqueta">Modelo recibido</label>
+                  <input
+                    type="text"
+                    value={permuta.modelo}
+                    onChange={(e) => setPermuta({ ...permuta, modelo: e.target.value })}
+                    placeholder="Ej: iPhone 12 128GB Blue"
+                    className="campo"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-xs text-[#8e89a3] mb-1">
-                  Plazo Semanal
-                </label>
-                <select
-                  value={semanas}
-                  onChange={(e) => setSemanas(Number(e.target.value))}
-                  className="w-full bg-[#1c1430] border border-white/10 rounded-xl px-3 py-2 text-sm text-white outline-none"
-                >
-                  <option value={5}>5 semanas</option>
-                  <option value={10}>10 semanas</option>
-                </select>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="etiqueta">IMEI</label>
+                  <input
+                    type="text"
+                    value={permuta.imei}
+                    onChange={(e) => setPermuta({ ...permuta, imei: e.target.value })}
+                    placeholder="15 dígitos"
+                    className="campo font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="etiqueta">Valor de toma ($)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={permuta.valorToma}
+                    onChange={(e) =>
+                      setPermuta({ ...permuta, valorToma: e.target.value })
+                    }
+                    className="campo"
+                  />
+                </div>
+                <div>
+                  <label className="etiqueta">Reventa estimada ($)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={permuta.precioReventa}
+                    onChange={(e) =>
+                      setPermuta({ ...permuta, precioReventa: e.target.value })
+                    }
+                    placeholder="Opcional"
+                    className="campo"
+                  />
+                </div>
               </div>
             </div>
-            <p className="text-xs text-[#8b5cf6] font-medium">
-              Saldo a financiar: {formatearMoneda(resumenCalculos.saldoCC)} en {semanas} cuotas semanales de{' '}
-              <strong>{formatearMoneda(resumenCalculos.valorCuotaSemanal)}</strong>
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* BLOQUE 6: RESUMEN TOTAL Y BOTÓN CONFIRMAR */}
-      <div className="bg-[#140e22] border border-white/10 rounded-2xl divide-y divide-white/10 overflow-hidden">
-        {resumenCalculos.descuentoPermuta > 0 && (
-          <div className="px-4 py-2.5 flex justify-between text-xs">
-            <span className="text-sky-400">Descuento por equipo en permuta</span>
-            <span className="font-semibold text-sky-400">
-              - {formatearMoneda(resumenCalculos.descuentoPermuta)}
-            </span>
-          </div>
-        )}
-
-        <div className="px-4 py-3 flex justify-between items-center">
-          <span className="text-xs text-[#8e89a3]">Total Neto a Cobrar</span>
-          <span className="text-xl font-extrabold text-[#34d399]">
-            {formatearMoneda(resumenCalculos.totalNetoCobrar)}
-          </span>
+          )}
         </div>
+      )}
 
-        {!esVentaLibre && equipoSeleccionado && (
-          <div className="px-4 py-2.5 flex justify-between items-center text-xs bg-[#1c1430]/50">
-            <span className="text-[#8e89a3]">Margen Neto Estimado (descontando costo + taller)</span>
-            <strong
-              className={
-                resumenCalculos.margenNeto >= 0 ? 'text-[#34d399]' : 'text-rose-400'
-              }
+      {/* PASO 3: COBRO */}
+      {paso === 3 && (
+        <div className="space-y-4">
+          <div>
+            <label className="etiqueta">Forma de cobro</label>
+            <select
+              value={medioPago}
+              onChange={(e) => setMedioPago(e.target.value)}
+              className="campo"
             >
-              {formatearMoneda(resumenCalculos.margenNeto)}
-            </strong>
+              <option value="Efectivo">Efectivo</option>
+              <option value="Transferencia">Transferencia</option>
+              <option value="Tarjeta Débito">Tarjeta de débito</option>
+              <option value="Tarjeta Crédito">Tarjeta de crédito</option>
+              <option value="Cheque">Cheque</option>
+              <option value="Cuenta Corriente">Cuenta corriente (entrega y cuotas)</option>
+            </select>
           </div>
-        )}
-      </div>
 
-      <button
-        type="submit"
-        className="w-full flex items-center justify-center gap-2 bg-[#8b5cf6] hover:bg-[#7c3aed] text-white font-bold py-3.5 rounded-2xl text-sm shadow-lg transition cursor-pointer"
-      >
-        <CheckCircle2 className="w-4 h-4" />
-        <span>Confirmar Venta y Generar {tipoComprobante}</span>
-      </button>
+          {medioPago === 'Tarjeta Crédito' && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="etiqueta">Cuotas</label>
+                <select
+                  value={cuotasTarjeta}
+                  onChange={(e) => setCuotasTarjeta(Number(e.target.value))}
+                  className="campo"
+                >
+                  <option value={1}>1 cuota (sin recargo)</option>
+                  <option value={3}>3 cuotas (+15%)</option>
+                  <option value={6}>6 cuotas (+28%)</option>
+                  <option value={12}>12 cuotas (+45%)</option>
+                  <option value={18}>18 cuotas (+65%)</option>
+                </select>
+              </div>
+              <div>
+                <label className="etiqueta">Recargo</label>
+                <input
+                  type="text"
+                  readOnly
+                  value={formatearMoneda(calculos.interes)}
+                  className="campo"
+                />
+              </div>
+            </div>
+          )}
+
+          {medioPago === 'Cuenta Corriente' && (
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="etiqueta">Entrega inicial ($)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={entregaInicial}
+                    onChange={(e) => setEntregaInicial(e.target.value)}
+                    className="campo"
+                  />
+                </div>
+                <div>
+                  <label className="etiqueta">Plazo</label>
+                  <select
+                    value={semanas}
+                    onChange={(e) => setSemanas(Number(e.target.value))}
+                    className="campo"
+                  >
+                    <option value={5}>5 semanas</option>
+                    <option value={10}>10 semanas</option>
+                  </select>
+                </div>
+              </div>
+              <p className="text-sm text-marca">
+                Se financian {formatearMoneda(calculos.saldoCC)} en {semanas} cuotas
+                semanales de {formatearMoneda(calculos.valorCuotaSemanal)}.
+              </p>
+            </div>
+          )}
+
+          <div>
+            <label className="etiqueta">Comprobante</label>
+            <select
+              value={tipoComprobante}
+              onChange={(e) => setTipoComprobante(e.target.value)}
+              className="campo"
+            >
+              <option value="Factura B">Factura B (consumidor final)</option>
+              <option value="Factura A">Factura A (responsable inscripto)</option>
+            </select>
+          </div>
+
+          <details className="group">
+            <summary className="cursor-pointer text-sm font-medium text-suave group-open:text-texto">
+              Cambiar la fecha de la venta
+            </summary>
+            <div className="mt-3">
+              <input
+                type="date"
+                value={fecha}
+                onChange={(e) => setFecha(e.target.value)}
+                className="campo"
+              />
+            </div>
+          </details>
+
+          {/* Resumen */}
+          <div className="tarjeta p-4 space-y-2">
+            <Linea
+              etiqueta="Cliente"
+              valor={
+                esClienteNuevo
+                  ? nuevoCliente.nombre || 'Cliente nuevo'
+                  : clienteElegido?.nombre || '-'
+              }
+            />
+            <Linea
+              etiqueta="Venta"
+              valor={
+                esVentaLibre
+                  ? conceptoLibre || '-'
+                  : equipoSeleccionado?.modelo || '-'
+              }
+            />
+            <Linea etiqueta="Precio" valor={formatearMoneda(precioBase)} />
+            {calculos.interes > 0 && (
+              <Linea etiqueta="Recargo de tarjeta" valor={formatearMoneda(calculos.interes)} />
+            )}
+            {calculos.descuentoPermuta > 0 && (
+              <Linea
+                etiqueta="Celular recibido en permuta"
+                valor={`- ${formatearMoneda(calculos.descuentoPermuta)}`}
+                clase="text-alerta"
+              />
+            )}
+
+            <div className="flex justify-between items-baseline pt-2 border-t border-linea">
+              <span className="font-semibold text-texto">Total a cobrar</span>
+              <span className="text-xl font-semibold text-positivo">
+                {formatearMoneda(calculos.totalNetoCobrar)}
+              </span>
+            </div>
+
+            {!esVentaLibre && equipoSeleccionado && (
+              <Linea
+                etiqueta="Margen estimado (costo y taller incluidos)"
+                valor={formatearMoneda(calculos.margenNeto)}
+                clase={calculos.margenNeto >= 0 ? 'text-positivo' : 'text-negativo'}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <p role="alert" className="text-sm text-negativo">
+          {error}
+        </p>
+      )}
+
+      {/* Navegación entre pasos */}
+      <div className="flex gap-3">
+        {paso > 1 && (
+          <button type="button" onClick={retroceder} className="btn btn-suave">
+            <ArrowLeft className="size-4" />
+            <span>Atrás</span>
+          </button>
+        )}
+
+        <button type="submit" className="btn btn-primario flex-1 py-3">
+          {paso < 3 ? 'Siguiente' : `Confirmar y generar ${tipoComprobante}`}
+        </button>
+      </div>
     </form>
   );
 };

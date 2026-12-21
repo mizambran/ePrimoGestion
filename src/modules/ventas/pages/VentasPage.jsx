@@ -1,26 +1,28 @@
 /**
  * ============================================================================
  * ARCHIVO: src/modules/ventas/pages/VentasPage.jsx
- * DESCRIPCIÓN: Página principal del módulo Ventas. Solo maneja la UI y
- * alterna entre el formulario de Nueva Venta y el historial de Comprobantes.
+ * DESCRIPCIÓN: Pantalla de Ventas. Muestra el historial de comprobantes
+ * (facturas, notas de crédito y recibos). La venta nueva y el recibo se
+ * cargan en paneles que se abren desde el botón "Nueva venta" o desde el
+ * botón flotante (+).
  * ============================================================================
  */
 
 import { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
+import { Plus } from 'lucide-react';
 import { obtenerDatosModuloVentas } from '../services/ventasService';
 import { FormularioNuevaVenta } from '../components/FormularioNuevaVenta';
 import { ListaComprobantesVenta } from '../components/ListaComprobantesVenta';
+import { ReciboSheet } from '../components/ReciboSheet';
+import { PanelDeslizable } from '../../shared/components/PanelDeslizable';
 import { ModalComprobante } from '../../shared/components/ModalComprobante';
 
 export const VentasPage = () => {
   const location = useLocation();
-  const [pestanaActiva, setPestanaActiva] = useState('nueva');
-  const [datosVentas, setDatosVentas] = useState({
-    equiposDisponibles: [],
-    clientes: [],
-    comprobantes: []
-  });
+  const [datosVentas, setDatosVentas] = useState(() => obtenerDatosModuloVentas());
+  const [ventaAbierta, setVentaAbierta] = useState(false);
+  const [reciboAbierto, setReciboAbierto] = useState(false);
   const [comprobanteActivo, setComprobanteActivo] = useState(null);
 
   const cargarDatos = () => {
@@ -28,77 +30,68 @@ export const VentasPage = () => {
   };
 
   useEffect(() => {
-    cargarDatos();
     window.addEventListener('eprimo-db-actualizada', cargarDatos);
     return () => window.removeEventListener('eprimo-db-actualizada', cargarDatos);
   }, []);
 
-  // Si venimos desde el botón flotante (+), abre directo "Nueva Venta"
+  // Acciones que llegan desde el botón flotante (+)
   useEffect(() => {
-    if (location.state?.accionInicial === 'nueva-venta') {
-      setPestanaActiva('nueva');
-    }
+    const accion = location.state?.accionInicial;
+    if (accion === 'nueva-venta') setVentaAbierta(true);
+    if (accion === 'nuevo-recibo') setReciboAbierto(true);
   }, [location.state]);
 
   return (
     <div className="max-w-3xl mx-auto px-4 space-y-5">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-bold text-[#f4f4f6]">
-          Ventas y Facturación
-        </h1>
-        <p className="text-xs text-[#8e89a3]">
-          Facturas A/B, permutas con ingreso a stock, notas de crédito y recibos
-        </p>
-      </div>
-
-      {/* Control segmentado */}
-      <div className="grid grid-cols-2 bg-[#140e22] p-1 rounded-xl border border-white/10">
-        <button
-          type="button"
-          onClick={() => setPestanaActiva('nueva')}
-          className={`py-2 text-xs font-bold rounded-lg transition cursor-pointer ${
-            pestanaActiva === 'nueva'
-              ? 'bg-[#1c1430] text-[#f4f4f6] shadow'
-              : 'text-[#8e89a3] hover:text-white'
-          }`}
-        >
-          Nueva Venta
-        </button>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold text-texto">Ventas</h1>
 
         <button
           type="button"
-          onClick={() => setPestanaActiva('historial')}
-          className={`py-2 text-xs font-bold rounded-lg transition cursor-pointer ${
-            pestanaActiva === 'historial'
-              ? 'bg-[#1c1430] text-[#f4f4f6] shadow'
-              : 'text-[#8e89a3] hover:text-white'
-          }`}
+          onClick={() => setVentaAbierta(true)}
+          className="btn btn-primario"
         >
-          Comprobantes ({datosVentas.comprobantes.length})
+          <Plus className="size-4" />
+          <span>Nueva venta</span>
         </button>
       </div>
 
-      {/* Vista activa */}
-      {pestanaActiva === 'nueva' ? (
+      <ListaComprobantesVenta
+        comprobantes={datosVentas.comprobantes}
+        alVerComprobante={setComprobanteActivo}
+        alActualizarDatos={cargarDatos}
+      />
+
+      {/* Venta nueva: se arma en 3 pasos (cliente, venta y cobro) */}
+      <PanelDeslizable
+        abierto={ventaAbierta}
+        alCerrar={() => setVentaAbierta(false)}
+        titulo="Nueva venta"
+        anchoMaximo="max-w-xl"
+      >
         <FormularioNuevaVenta
           equiposDisponibles={datosVentas.equiposDisponibles}
           clientes={datosVentas.clientes}
           alVentaRegistrada={(comprobanteVisual) => {
             cargarDatos();
+            setVentaAbierta(false);
             setComprobanteActivo(comprobanteVisual);
-            setPestanaActiva('historial');
           }}
         />
-      ) : (
-        <ListaComprobantesVenta
-          comprobantes={datosVentas.comprobantes}
-          clientes={datosVentas.clientes}
-          alVerComprobante={(comp) => setComprobanteActivo(comp)}
-          alActualizarDatos={cargarDatos}
-        />
-      )}
+      </PanelDeslizable>
 
-      {/* Modal imprimible para Factura, Nota de Crédito o Recibo */}
+      <ReciboSheet
+        abierto={reciboAbierto}
+        alCerrar={() => setReciboAbierto(false)}
+        clientes={datosVentas.clientes}
+        alEmitido={(comprobanteVisual) => {
+          cargarDatos();
+          setReciboAbierto(false);
+          setComprobanteActivo(comprobanteVisual);
+        }}
+      />
+
+      {/* Comprobante listo para ver, imprimir o guardar como PDF */}
       <ModalComprobante
         comprobante={comprobanteActivo}
         alCerrar={() => setComprobanteActivo(null)}

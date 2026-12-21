@@ -1,143 +1,129 @@
 /**
  * ============================================================================
  * ARCHIVO: src/modules/compras/pages/ComprasPage.jsx
- * DESCRIPCIÓN: Página principal del módulo Compras y Proveedores.
- * Solo gestiona la estructura visual (UI) entre Cta. Cte., Facturas de
- * Compra y Órdenes de Pago.
+ * DESCRIPCIÓN: Pantalla de Compras y Proveedores. Muestra la cuenta corriente
+ * de proveedores, las facturas de compra y las órdenes de pago. Cargar una
+ * factura o pagar se hace en paneles que se abren desde los botones de arriba,
+ * desde un proveedor o desde el botón flotante (+).
  * ============================================================================
  */
 
 import { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
+import { Plus, Banknote } from 'lucide-react';
 import { obtenerDatosModuloCompras } from '../services/comprasService';
 import { FormularioFacturaCompra } from '../components/FormularioFacturaCompra';
 import { FormularioOrdenPago } from '../components/FormularioOrdenPago';
 import { CuentaCorrienteProveedores } from '../components/CuentaCorrienteProveedores';
+import { PanelDeslizable } from '../../shared/components/PanelDeslizable';
 import { ModalComprobante } from '../../shared/components/ModalComprobante';
 
 export const ComprasPage = () => {
   const location = useLocation();
-  const [pestanaActiva, setPestanaActiva] = useState('ctacte'); // 'ctacte' | 'compra' | 'op'
-  const [proveedorParaOp, setProveedorParaOp] = useState(null);
+  const [datosCompras, setDatosCompras] = useState(() => obtenerDatosModuloCompras());
+  const [compraAbierta, setCompraAbierta] = useState(false);
+  const [pagoAbierto, setPagoAbierto] = useState(false);
+  const [proveedorParaPago, setProveedorParaPago] = useState('');
   const [comprobanteActivo, setComprobanteActivo] = useState(null);
-
-  const [datosCompras, setDatosCompras] = useState({
-    proveedores: [],
-    compras: [],
-    ordenesPago: [],
-    planCuentas: []
-  });
 
   const cargarDatos = () => {
     setDatosCompras(obtenerDatosModuloCompras());
   };
 
   useEffect(() => {
-    cargarDatos();
     window.addEventListener('eprimo-db-actualizada', cargarDatos);
     return () => window.removeEventListener('eprimo-db-actualizada', cargarDatos);
   }, []);
 
-  // Escucha accesos directos desde el botón flotante (+)
+  // Acciones que llegan desde el botón flotante (+)
   useEffect(() => {
     const accion = location.state?.accionInicial;
     if (accion === 'nueva-compra') {
-      setPestanaActiva('compra');
+      setCompraAbierta(true);
     } else if (accion === 'nueva-op') {
-      setPestanaActiva('op');
+      setProveedorParaPago('');
+      setPagoAbierto(true);
     }
   }, [location.state]);
 
+  const abrirPago = (proveedorId = '') => {
+    setProveedorParaPago(proveedorId);
+    setPagoAbierto(true);
+  };
+
   return (
     <div className="max-w-3xl mx-auto px-4 space-y-5">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-bold text-[#f4f4f6]">
-          Compras y Proveedores
-        </h1>
-        <p className="text-xs text-[#8e89a3]">
-          Facturas de compra con IVA (21%, 10.5%, 27%), gastos de estructura y órdenes de pago
-        </p>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold text-texto">Compras</h1>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => abrirPago('')}
+            className="btn btn-suave"
+          >
+            <Banknote className="size-4" />
+            <span>Pagar</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCompraAbierta(true)}
+            className="btn btn-primario"
+          >
+            <Plus className="size-4" />
+            <span>Nueva compra</span>
+          </button>
+        </div>
       </div>
 
-      {/* Control segmentado de 3 pestañas */}
-      <div className="grid grid-cols-3 bg-[#140e22] p-1 rounded-xl border border-white/10">
-        <button
-          type="button"
-          onClick={() => setPestanaActiva('ctacte')}
-          className={`py-2 text-xs font-bold rounded-lg transition cursor-pointer ${
-            pestanaActiva === 'ctacte'
-              ? 'bg-[#1c1430] text-[#f4f4f6] shadow'
-              : 'text-[#8e89a3] hover:text-white'
-          }`}
-        >
-          Cta. Cte.
-        </button>
+      <CuentaCorrienteProveedores
+        proveedores={datosCompras.proveedores}
+        compras={datosCompras.compras}
+        ordenesPago={datosCompras.ordenesPago}
+        alPagarProveedor={abrirPago}
+        alVerComprobante={setComprobanteActivo}
+      />
 
-        <button
-          type="button"
-          onClick={() => setPestanaActiva('compra')}
-          className={`py-2 text-xs font-bold rounded-lg transition cursor-pointer ${
-            pestanaActiva === 'compra'
-              ? 'bg-[#1c1430] text-[#f4f4f6] shadow'
-              : 'text-[#8e89a3] hover:text-white'
-          }`}
-        >
-          + Compra
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setPestanaActiva('op')}
-          className={`py-2 text-xs font-bold rounded-lg transition cursor-pointer ${
-            pestanaActiva === 'op'
-              ? 'bg-[#1c1430] text-[#f4f4f6] shadow'
-              : 'text-[#8e89a3] hover:text-white'
-          }`}
-        >
-          + Orden Pago
-        </button>
-      </div>
-
-      {/* Vista activa */}
-      {pestanaActiva === 'ctacte' && (
-        <CuentaCorrienteProveedores
-          proveedores={datosCompras.proveedores}
-          compras={datosCompras.compras}
-          ordenesPago={datosCompras.ordenesPago}
-          alPagarProveedor={(provId) => {
-            setProveedorParaOp(provId);
-            setPestanaActiva('op');
-          }}
-          alVerComprobante={(comp) => setComprobanteActivo(comp)}
-        />
-      )}
-
-      {pestanaActiva === 'compra' && (
+      {/* Factura de compra */}
+      <PanelDeslizable
+        abierto={compraAbierta}
+        alCerrar={() => setCompraAbierta(false)}
+        titulo="Factura de compra"
+        subtitulo="Los equipos con IMEI entran solos al stock"
+        anchoMaximo="max-w-3xl"
+      >
         <FormularioFacturaCompra
           proveedores={datosCompras.proveedores}
           planCuentas={datosCompras.planCuentas}
-          alFacturaGuardada={(compVisual) => {
+          alFacturaGuardada={(comprobanteVisual) => {
             cargarDatos();
-            setComprobanteActivo(compVisual);
-            setPestanaActiva('ctacte');
+            setCompraAbierta(false);
+            setComprobanteActivo(comprobanteVisual);
           }}
         />
-      )}
+      </PanelDeslizable>
 
-      {pestanaActiva === 'op' && (
+      {/* Orden de pago */}
+      <PanelDeslizable
+        abierto={pagoAbierto}
+        alCerrar={() => setPagoAbierto(false)}
+        titulo="Orden de pago"
+        subtitulo="Pagá facturas pendientes o dejá un anticipo a un proveedor"
+        anchoMaximo="max-w-2xl"
+      >
         <FormularioOrdenPago
           proveedores={datosCompras.proveedores}
           compras={datosCompras.compras}
-          proveedorPreseleccionadoId={proveedorParaOp}
-          alOrdenPagoEmitida={(compVisual) => {
+          proveedorPreseleccionadoId={proveedorParaPago}
+          alOrdenPagoEmitida={(comprobanteVisual) => {
             cargarDatos();
-            setComprobanteActivo(compVisual);
-            setPestanaActiva('ctacte');
+            setPagoAbierto(false);
+            setComprobanteActivo(comprobanteVisual);
           }}
         />
-      )}
+      </PanelDeslizable>
 
-      {/* Visor imprimible para Facturas de Compra y Órdenes de Pago */}
       <ModalComprobante
         comprobante={comprobanteActivo}
         alCerrar={() => setComprobanteActivo(null)}

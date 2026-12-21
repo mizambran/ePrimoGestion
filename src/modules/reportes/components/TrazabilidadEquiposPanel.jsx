@@ -1,24 +1,59 @@
 /**
  * ============================================================================
  * ARCHIVO: src/modules/reportes/components/TrazabilidadEquiposPanel.jsx
- * DESCRIPCIÓN: Auditoría completa por unidad (IMEI). Muestra la cadena:
- * Ingreso -> Costo Adquisición -> Gastos Taller -> Venta -> Ganancia Neta.
+ * DESCRIPCIÓN: Lista de equipos con su ganancia. Al tocar uno se despliega la
+ * trazabilidad completa por IMEI: ingreso, costo, gastos de taller, venta y
+ * ganancia.
  * ============================================================================
  */
 
 import { useState, useMemo } from 'react';
-import { Search } from 'lucide-react';
+import { Search, ChevronDown } from 'lucide-react';
 import { formatearMoneda } from '../../shared/services/baseDatosLocalService';
+import { Segmentado } from '../../shared/components/Segmentado';
+
+const FILTROS = [
+  { id: 'TODOS', etiqueta: 'Todos' },
+  { id: 'VENDIDOS', etiqueta: 'Vendidos' },
+  { id: 'STOCK', etiqueta: 'En stock' }
+];
+
+const PASO = 15;
+
+const colorEstado = (equipo) => {
+  if (equipo.vendido) return 'text-positivo';
+  if (equipo.estado === 'En Taller') return 'text-alerta';
+  return 'text-suave';
+};
+
+const Dato = ({ etiqueta, valor }) => (
+  <div className="flex justify-between gap-3 text-sm">
+    <span className="text-suave">{etiqueta}</span>
+    <span className="text-texto text-right">{valor}</span>
+  </div>
+);
 
 export const TrazabilidadEquiposPanel = ({ trazabilidadEquipos }) => {
   const [busqueda, setBusqueda] = useState('');
-  const [estadoFiltro, setEstadoFiltro] = useState('TODOS'); // 'TODOS' | 'VENDIDOS' | 'STOCK'
+  const [filtro, setFiltro] = useState('TODOS');
+  const [abiertoId, setAbiertoId] = useState(null);
+  const [visibles, setVisibles] = useState(PASO);
+
+  // Resumen de lo que hay hoy en stock (disponible + en taller)
+  const resumenStock = useMemo(() => {
+    const activos = trazabilidadEquipos.filter((t) => !t.vendido);
+    return {
+      cantidad: activos.length,
+      costo: activos.reduce((acum, t) => acum + t.costoTotalReal, 0),
+      venta: activos.reduce((acum, t) => acum + t.precioVenta, 0)
+    };
+  }, [trazabilidadEquipos]);
 
   const listaFiltrada = useMemo(() => {
     const q = busqueda.toLowerCase().trim();
     return trazabilidadEquipos.filter((item) => {
-      if (estadoFiltro === 'VENDIDOS' && !item.vendido) return false;
-      if (estadoFiltro === 'STOCK' && item.vendido) return false;
+      if (filtro === 'VENDIDOS' && !item.vendido) return false;
+      if (filtro === 'STOCK' && item.vendido) return false;
 
       return (
         !q ||
@@ -28,137 +63,141 @@ export const TrazabilidadEquiposPanel = ({ trazabilidadEquipos }) => {
         (item.origenDetalle && item.origenDetalle.toLowerCase().includes(q))
       );
     });
-  }, [trazabilidadEquipos, busqueda, estadoFiltro]);
+  }, [trazabilidadEquipos, busqueda, filtro]);
+
+  const cambiarFiltro = (nuevo) => {
+    setFiltro(nuevo);
+    setVisibles(PASO);
+  };
+
+  const cambiarBusqueda = (texto) => {
+    setBusqueda(texto);
+    setVisibles(PASO);
+  };
 
   return (
     <div className="space-y-4">
-      {/* Buscador y filtro de estado */}
-      <div className="flex flex-col sm:flex-row gap-2.5">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-[#8e89a3] absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={busqueda}
-            onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar trazabilidad por IMEI, modelo, proveedor o cliente..."
-            className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-[#8e89a3] outline-none"
-          />
+      {/* Stock actual en una línea */}
+      <div className="tarjeta p-4">
+        <div className="text-sm text-suave">
+          En stock hoy: {resumenStock.cantidad} equipos
         </div>
-
-        <div className="flex gap-1.5">
-          {[
-            { id: 'TODOS', label: 'Todos' },
-            { id: 'VENDIDOS', label: 'Vendidos' },
-            { id: 'STOCK', label: 'En Stock' }
-          ].map((btn) => (
-            <button
-              key={btn.id}
-              type="button"
-              onClick={() => setEstadoFiltro(btn.id)}
-              className={`px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                estadoFiltro === btn.id
-                  ? 'bg-[#8b5cf6] text-white'
-                  : 'bg-[#140e22] text-[#8e89a3] border border-white/10 hover:text-white'
-              }`}
-            >
-              {btn.label}
-            </button>
-          ))}
+        <div className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-base">
+          <span className="text-texto">
+            <span className="text-suave text-sm">Costo </span>
+            {formatearMoneda(resumenStock.costo)}
+          </span>
+          <span className="text-texto">
+            <span className="text-suave text-sm">Venta estimada </span>
+            {formatearMoneda(resumenStock.venta)}
+          </span>
         </div>
       </div>
 
-      {/* Tarjetas de trazabilidad completa por unidad */}
-      <div className="space-y-3">
-        {listaFiltrada.map((eq) => (
-          <div
-            key={eq.id}
-            className="bg-[#140e22] border border-white/10 rounded-2xl p-4 space-y-3"
-          >
-            {/* Cabecera del equipo */}
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-sm font-bold text-[#f4f4f6]">
-                    {eq.modelo}
-                  </span>
-                  <span
-                    className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                      eq.vendido
-                        ? 'bg-[#34d399]/15 text-[#34d399]'
-                        : eq.estado === 'En Taller'
-                        ? 'bg-amber-400/15 text-amber-400'
-                        : 'bg-[#8b5cf6]/15 text-[#8b5cf6]'
-                    }`}
-                  >
-                    {eq.estado}
-                  </span>
-                </div>
-                <div className="text-[11px] font-mono text-[#8e89a3] mt-0.5">
-                  IMEI: {eq.imei} · {eq.diasEnStock} días en ciclo
-                </div>
-              </div>
+      <div className="relative">
+        <Search className="size-4 text-suave absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <input
+          type="text"
+          value={busqueda}
+          onChange={(e) => cambiarBusqueda(e.target.value)}
+          placeholder="Buscar por modelo, IMEI, cliente o proveedor"
+          className="campo pl-10"
+        />
+      </div>
 
-              <div className="text-right">
-                <div className="text-[10px] uppercase text-[#8e89a3]">
-                  {eq.vendido ? 'Ganancia Real' : 'Ganancia Proyectada'}
-                </div>
-                <div
-                  className={`text-sm font-extrabold ${
-                    eq.gananciaNeta >= 0 ? 'text-[#34d399]' : 'text-rose-400'
-                  }`}
+      <Segmentado opciones={FILTROS} valor={filtro} alCambiar={cambiarFiltro} />
+
+      {listaFiltrada.length === 0 ? (
+        <div className="tarjeta p-6 text-center text-sm text-suave">
+          No hay equipos que coincidan. Probá con otro IMEI o modelo.
+        </div>
+      ) : (
+        <div className="tarjeta divide-y divide-linea overflow-hidden">
+          {listaFiltrada.slice(0, visibles).map((eq) => {
+            const abierto = abiertoId === eq.id;
+            return (
+              <div key={eq.id}>
+                <button
+                  type="button"
+                  onClick={() => setAbiertoId(abierto ? null : eq.id)}
+                  aria-expanded={abierto}
+                  className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-campo transition cursor-pointer"
                 >
-                  {formatearMoneda(eq.gananciaNeta)} ({eq.margenPorcentaje}%)
-                </div>
-              </div>
-            </div>
+                  <div className="min-w-0">
+                    <div className="font-medium text-texto truncate">{eq.modelo}</div>
+                    <div className="text-sm text-suave truncate">
+                      <span className={colorEstado(eq)}>{eq.estado}</span>
+                      {' · '}IMEI {eq.imei}
+                    </div>
+                  </div>
 
-            {/* Cadena paso a paso: Ingreso -> Costo -> Gastos -> Venta */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-[#0c0814] border border-white/10 rounded-xl p-3 text-xs">
-              <div>
-                <div className="text-[10px] text-[#8e89a3]">1. Ingreso</div>
-                <div className="font-semibold text-[#f4f4f6] mt-0.5">
-                  {eq.fechaIngreso}
-                </div>
-                <div className="text-[10px] text-[#8e89a3] truncate">
-                  {eq.origenDetalle}
-                </div>
-              </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="text-right">
+                      <div
+                        className={`font-semibold ${
+                          eq.gananciaNeta >= 0 ? 'text-positivo' : 'text-negativo'
+                        }`}
+                      >
+                        {formatearMoneda(eq.gananciaNeta)}
+                      </div>
+                      <div className="text-sm text-suave">
+                        {eq.vendido ? 'Ganancia' : 'Proyectada'} · {eq.margenPorcentaje}%
+                      </div>
+                    </div>
+                    <ChevronDown
+                      className={`size-4 text-suave transition-transform ${
+                        abierto ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </div>
+                </button>
 
-              <div>
-                <div className="text-[10px] text-[#8e89a3]">2. Costo Compra</div>
-                <div className="font-semibold text-[#f4f4f6] mt-0.5">
-                  {formatearMoneda(eq.costoCompra)}
-                </div>
-                <div className="text-[10px] text-[#8e89a3]">{eq.origen}</div>
+                {abierto && (
+                  <div className="px-4 pb-4 space-y-2">
+                    <Dato
+                      etiqueta="Ingreso"
+                      valor={`${eq.fechaIngreso} · ${eq.origenDetalle}`}
+                    />
+                    <Dato
+                      etiqueta="Costo de compra"
+                      valor={formatearMoneda(eq.costoCompra)}
+                    />
+                    <Dato
+                      etiqueta="Gastos de taller"
+                      valor={formatearMoneda(eq.gastosTaller)}
+                    />
+                    <Dato
+                      etiqueta="Costo total"
+                      valor={formatearMoneda(eq.costoTotalReal)}
+                    />
+                    <Dato
+                      etiqueta={eq.vendido ? 'Vendido' : 'Precio de lista'}
+                      valor={
+                        eq.vendido
+                          ? `${eq.fechaVenta} · ${eq.clienteNombre} · ${formatearMoneda(
+                              eq.precioVenta
+                            )}`
+                          : formatearMoneda(eq.precioVenta)
+                      }
+                    />
+                    <Dato etiqueta="Tiempo en ciclo" valor={`${eq.diasEnStock} días`} />
+                  </div>
+                )}
               </div>
+            );
+          })}
+        </div>
+      )}
 
-              <div>
-                <div className="text-[10px] text-[#8e89a3]">3. Gastos Taller</div>
-                <div className="font-semibold text-amber-400 mt-0.5">
-                  + {formatearMoneda(eq.gastosTaller)}
-                </div>
-                <div className="text-[10px] text-[#8e89a3]">
-                  Total: {formatearMoneda(eq.costoTotalReal)}
-                </div>
-              </div>
-
-              <div>
-                <div className="text-[10px] text-[#8e89a3]">
-                  {eq.vendido ? '4. Venta Efectiva' : '4. Precio Lista'}
-                </div>
-                <div className="font-bold text-[#34d399] mt-0.5">
-                  {formatearMoneda(eq.precioVenta)}
-                </div>
-                <div className="text-[10px] text-[#8e89a3] truncate">
-                  {eq.vendido
-                    ? `${eq.fechaVenta} · ${eq.clienteNombre}`
-                    : 'Pendiente de venta'}
-                </div>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
+      {listaFiltrada.length > visibles && (
+        <button
+          type="button"
+          onClick={() => setVisibles((n) => n + PASO)}
+          className="btn btn-suave w-full"
+        >
+          Ver más ({listaFiltrada.length - visibles} restantes)
+        </button>
+      )}
     </div>
   );
 };

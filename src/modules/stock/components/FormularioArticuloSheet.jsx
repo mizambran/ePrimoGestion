@@ -1,19 +1,34 @@
 /**
  * ============================================================================
  * ARCHIVO: src/modules/stock/components/FormularioArticuloSheet.jsx
- * DESCRIPCIÓN: Formulario dentro de PanelDeslizable para dar de alta o editar
- * un artículo/dispositivo manualmente en el ABM de Stock.
+ * DESCRIPCIÓN: Panel para dar de alta o editar un equipo manualmente. Lo
+ * esencial (modelo, IMEI, costo y precio) está a la vista; las cuentas
+ * contables quedan en una sección opcional.
  * ============================================================================
  */
 
 import { useState, useEffect } from 'react';
-import Swal from 'sweetalert2';
 import { PanelDeslizable } from '../../shared/components/PanelDeslizable';
 import { obtenerFechaHoy } from '../../shared/services/baseDatosLocalService';
+import { alertaTema } from '../../shared/utils/alertas';
 import {
   guardarArticuloManual,
   obtenerPlanCuentas
 } from '../services/stockService';
+
+const formularioVacio = () => ({
+  id: '',
+  codigo: '',
+  marca: 'Apple',
+  modelo: '',
+  imei: '',
+  fechaIngreso: obtenerFechaHoy(),
+  estado: 'Disponible',
+  costoCompra: '',
+  precioVenta: '',
+  ctaCmv: '5.1.01',
+  ctaVenta: '4.1.01'
+});
 
 export const FormularioArticuloSheet = ({
   abierto,
@@ -22,22 +37,12 @@ export const FormularioArticuloSheet = ({
   alGuardarExito
 }) => {
   const cuentas = obtenerPlanCuentas();
+  const cuentasCosto = cuentas.filter((c) => c.tipo === 'CMV');
+  const cuentasIngreso = cuentas.filter((c) => c.tipo === 'Ingreso');
 
-  const [formulario, setFormulario] = useState({
-    id: '',
-    codigo: '',
-    marca: 'Apple',
-    modelo: '',
-    imei: '',
-    fechaIngreso: obtenerFechaHoy(),
-    estado: 'Disponible',
-    costoCompra: '',
-    precioVenta: '',
-    ctaCmv: '5.1.01',
-    ctaVenta: '4.1.01'
-  });
+  const [formulario, setFormulario] = useState(formularioVacio);
 
-  // Precarga los datos si estamos editando, o limpia si es un alta nueva
+  // Precarga los datos al editar, o limpia el formulario en un alta nueva
   useEffect(() => {
     if (equipoEditar) {
       setFormulario({
@@ -54,19 +59,7 @@ export const FormularioArticuloSheet = ({
         ctaVenta: equipoEditar.ctaVenta || '4.1.01'
       });
     } else {
-      setFormulario({
-        id: '',
-        codigo: '',
-        marca: 'Apple',
-        modelo: '',
-        imei: '',
-        fechaIngreso: obtenerFechaHoy(),
-        estado: 'Disponible',
-        costoCompra: '',
-        precioVenta: '',
-        ctaCmv: '5.1.01',
-        ctaVenta: '4.1.01'
-      });
+      setFormulario(formularioVacio());
     }
   }, [equipoEditar, abierto]);
 
@@ -78,25 +71,23 @@ export const FormularioArticuloSheet = ({
   const manejarEnvio = (e) => {
     e.preventDefault();
     try {
-      guardarArticuloManual(formulario);
-      Swal.fire({
-        title: equipoEditar ? 'Equipo actualizado' : 'Equipo ingresado al stock',
+      guardarArticuloManual({
+        ...formulario,
+        codigo: formulario.codigo.trim() || 'CEL-GEN'
+      });
+      alertaTema({
+        title: equipoEditar ? 'Equipo actualizado' : 'Equipo cargado al stock',
         icon: 'success',
         timer: 1300,
-        showConfirmButton: false,
-        background: '#140e22',
-        color: '#f4f4f6'
+        showConfirmButton: false
       });
       alGuardarExito();
       alCerrar();
     } catch (error) {
-      Swal.fire({
-        title: 'Error de validación',
+      alertaTema({
+        title: 'Revisá los datos',
         text: error.message,
-        icon: 'error',
-        confirmButtonColor: '#8b5cf6',
-        background: '#140e22',
-        color: '#f4f4f6'
+        icon: 'error'
       });
     }
   };
@@ -105,31 +96,74 @@ export const FormularioArticuloSheet = ({
     <PanelDeslizable
       abierto={abierto}
       alCerrar={alCerrar}
-      titulo={equipoEditar ? 'Editar Artículo / Equipo' : 'Nuevo Artículo en Stock'}
-      subtitulo="Completá los datos de identificación (IMEI) y precios de referencia"
+      titulo={equipoEditar ? 'Editar equipo' : 'Nuevo equipo'}
+      subtitulo="El IMEI identifica a cada unidad y no se puede repetir"
     >
       <form onSubmit={manejarEnvio} className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs text-[#8e89a3] mb-1">Código Artículo</label>
+            <label className="etiqueta">Modelo</label>
             <input
               type="text"
-              name="codigo"
-              value={formulario.codigo}
+              name="modelo"
+              value={formulario.modelo}
               onChange={manejarCambio}
-              placeholder="Ej: CEL-IP14-128"
+              placeholder="Ej: iPhone 14 128GB Midnight"
               required
-              className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+              className="campo"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-[#8e89a3] mb-1">Marca</label>
+            <label className="etiqueta">IMEI o número de serie</label>
+            <input
+              type="text"
+              name="imei"
+              value={formulario.imei}
+              onChange={manejarCambio}
+              placeholder="15 dígitos"
+              required
+              className="campo font-mono"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="etiqueta">Costo de compra ($)</label>
+            <input
+              type="number"
+              name="costoCompra"
+              value={formulario.costoCompra}
+              onChange={manejarCambio}
+              min="0"
+              required
+              className="campo"
+            />
+          </div>
+
+          <div>
+            <label className="etiqueta">Precio de venta ($)</label>
+            <input
+              type="number"
+              name="precioVenta"
+              value={formulario.precioVenta}
+              onChange={manejarCambio}
+              min="0"
+              required
+              className="campo"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="etiqueta">Marca</label>
             <select
               name="marca"
               value={formulario.marca}
               onChange={manejarCambio}
-              className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+              className="campo"
             >
               <option value="Apple">Apple</option>
               <option value="Samsung">Samsung</option>
@@ -138,130 +172,92 @@ export const FormularioArticuloSheet = ({
               <option value="Otras">Otras / Accesorios</option>
             </select>
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs text-[#8e89a3] mb-1">Modelo / Descripción</label>
-            <input
-              type="text"
-              name="modelo"
-              value={formulario.modelo}
-              onChange={manejarCambio}
-              placeholder="Ej: iPhone 14 128GB Midnight"
-              required
-              className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-            />
-          </div>
 
           <div>
-            <label className="block text-xs text-[#8e89a3] mb-1">IMEI / N° Serie</label>
-            <input
-              type="text"
-              name="imei"
-              value={formulario.imei}
-              onChange={manejarCambio}
-              placeholder="15 dígitos del equipo"
-              required
-              className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white font-mono outline-none"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs text-[#8e89a3] mb-1">Fecha Ingreso</label>
-            <input
-              type="date"
-              name="fechaIngreso"
-              value={formulario.fechaIngreso}
-              onChange={manejarCambio}
-              required
-              className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs text-[#8e89a3] mb-1">Estado Inicial</label>
+            <label className="etiqueta">Estado</label>
             <select
               name="estado"
               value={formulario.estado}
               onChange={manejarCambio}
-              className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+              className="campo"
             >
               <option value="Disponible">Disponible para la venta</option>
-              <option value="En Taller">En Taller (Reacondicionamiento)</option>
+              <option value="En Taller">En taller</option>
             </select>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs text-[#8e89a3] mb-1">Costo de Compra ($)</label>
-            <input
-              type="number"
-              name="costoCompra"
-              value={formulario.costoCompra}
-              onChange={manejarCambio}
-              min="0"
-              required
-              className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-            />
-          </div>
+        {/* Datos secundarios, ocultos hasta que hagan falta */}
+        <details className="tarjeta p-4 group">
+          <summary className="cursor-pointer text-sm font-medium text-suave group-open:text-texto">
+            Más opciones
+          </summary>
 
-          <div>
-            <label className="block text-xs text-[#8e89a3] mb-1">Precio Venta Sugerido ($)</label>
-            <input
-              type="number"
-              name="precioVenta"
-              value={formulario.precioVenta}
-              onChange={manejarCambio}
-              min="0"
-              required
-              className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-            />
-          </div>
-        </div>
+          <div className="mt-4 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="etiqueta">Código de artículo (opcional)</label>
+                <input
+                  type="text"
+                  name="codigo"
+                  value={formulario.codigo}
+                  onChange={manejarCambio}
+                  placeholder="Ej: CEL-IP14-128"
+                  className="campo"
+                />
+              </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs text-[#8e89a3] mb-1">Cuenta Costo (CMV)</label>
-            <select
-              name="ctaCmv"
-              value={formulario.ctaCmv}
-              onChange={manejarCambio}
-              className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-            >
-              {cuentas.map((c) => (
-                <option key={c.codigo} value={c.codigo}>
-                  {c.codigo} · {c.nombre}
-                </option>
-              ))}
-            </select>
-          </div>
+              <div>
+                <label className="etiqueta">Fecha de ingreso</label>
+                <input
+                  type="date"
+                  name="fechaIngreso"
+                  value={formulario.fechaIngreso}
+                  onChange={manejarCambio}
+                  required
+                  className="campo"
+                />
+              </div>
+            </div>
 
-          <div>
-            <label className="block text-xs text-[#8e89a3] mb-1">Cuenta Ingreso Venta</label>
-            <select
-              name="ctaVenta"
-              value={formulario.ctaVenta}
-              onChange={manejarCambio}
-              className="w-full bg-[#140e22] border border-white/10 focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-            >
-              {cuentas.map((c) => (
-                <option key={c.codigo} value={c.codigo}>
-                  {c.codigo} · {c.nombre}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="etiqueta">Cuenta contable del costo</label>
+                <select
+                  name="ctaCmv"
+                  value={formulario.ctaCmv}
+                  onChange={manejarCambio}
+                  className="campo"
+                >
+                  {cuentasCosto.map((c) => (
+                    <option key={c.codigo} value={c.codigo}>
+                      {c.codigo} · {c.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-        <button
-          type="submit"
-          className="w-full bg-[#8b5cf6] hover:bg-[#7c3aed] text-white font-semibold py-3 rounded-xl text-sm transition cursor-pointer mt-2"
-        >
-          {equipoEditar ? 'Guardar Cambios' : 'Registrar en Stock'}
+              <div>
+                <label className="etiqueta">Cuenta contable de la venta</label>
+                <select
+                  name="ctaVenta"
+                  value={formulario.ctaVenta}
+                  onChange={manejarCambio}
+                  className="campo"
+                >
+                  {cuentasIngreso.map((c) => (
+                    <option key={c.codigo} value={c.codigo}>
+                      {c.codigo} · {c.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <button type="submit" className="btn btn-primario w-full py-3">
+          {equipoEditar ? 'Guardar cambios' : 'Cargar al stock'}
         </button>
       </form>
     </PanelDeslizable>

@@ -1,129 +1,115 @@
 /**
  * ============================================================================
  * ARCHIVO: src/modules/shared/components/ModalComprobante.jsx
- * DESCRIPCIÓN: Visor detallado e imprimible para los comprobantes generados
- * en el sistema: Facturas, Notas de Crédito, Recibos y Órdenes de Pago.
+ * DESCRIPCIÓN: Visor imprimible de los comprobantes del sistema: Facturas,
+ * Notas de Crédito, Recibos y Órdenes de Pago. Al imprimir (o guardar como
+ * PDF) sale solamente el comprobante, en blanco y negro.
  * ============================================================================
  */
 
-import { Printer, X, CheckCircle2 } from 'lucide-react';
+import { Printer, X } from 'lucide-react';
 import { formatearMoneda } from '../services/baseDatosLocalService';
 
 export const ModalComprobante = ({ comprobante, alCerrar }) => {
   if (!comprobante) return null;
 
-  // Ejecuta el cuadro de impresión nativo del navegador (permite guardar PDF)
-  const imprimirComprobante = () => {
-    window.print();
-  };
-
   return (
     <div
-      className="fixed inset-0 bg-black/80 backdrop-blur-xs z-50 flex items-center justify-center p-4"
+      className="zona-impresion fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) alCerrar();
       }}
     >
-      <div className="bg-[#140e22] print:bg-white border border-white/15 print:border-gray-300 w-full max-w-xl rounded-2xl overflow-hidden shadow-2xl">
-        {/* Barra superior de acciones (se oculta al imprimir) */}
-        <div className="no-print flex items-center justify-between px-5 py-3.5 bg-[#1c1430] border-b border-white/10">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#34d399]">
-            <CheckCircle2 className="w-4 h-4" />
-            <span>Comprobante generado correctamente</span>
-          </div>
+      <div className="bg-tarjeta border border-linea w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl shadow-2xl">
+        {/* Acciones (no se imprimen) */}
+        <div className="no-print flex items-center justify-between gap-2 px-5 py-3 border-b border-linea">
+          <span className="text-sm text-suave">Comprobante</span>
 
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={imprimirComprobante}
-              className="flex items-center gap-1.5 bg-[#8b5cf6] hover:bg-[#7c3aed] text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition cursor-pointer"
+              onClick={() => window.print()}
+              className="btn btn-primario py-2"
             >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Imprimir / PDF</span>
+              <Printer className="size-4" />
+              <span>Imprimir o guardar PDF</span>
             </button>
             <button
               type="button"
               onClick={alCerrar}
-              className="p-1.5 rounded-lg bg-white/5 text-[#8e89a3] hover:text-white cursor-pointer"
+              aria-label="Cerrar"
+              className="size-9 rounded-lg flex items-center justify-center text-suave hover:text-texto hover:bg-campo transition cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="size-5" />
             </button>
           </div>
         </div>
 
-        {/* Cuerpo del documento fiscal / interno */}
-        <div className="p-6 text-[#f4f4f6] print:text-gray-900 space-y-5">
-          {/* Encabezado Emisor y Tipo de Comprobante */}
-          <div className="flex justify-between items-start border-b border-white/10 print:border-gray-300 pb-4">
+        <div className="p-6 text-texto space-y-5">
+          {/* Emisor y tipo de comprobante */}
+          <div className="flex justify-between items-start gap-4 border-b border-linea pb-4">
             <div>
-              <div className="text-lg font-extrabold tracking-widest">
-                E-PRIMO SHOP
-              </div>
-              <div className="text-xs text-[#8e89a3] print:text-gray-600 mt-1">
+              <div className="text-lg font-bold tracking-wide">E-Primo Shop</div>
+              <div className="text-sm text-suave mt-1">
                 San Miguel de Tucumán, Tucumán
               </div>
-              <div className="text-xs text-[#8e89a3] print:text-gray-600">
-                Gestión Comercial y Servicio Técnico
+              <div className="text-sm text-suave">
+                Gestión comercial y servicio técnico
               </div>
             </div>
 
             <div className="text-right">
-              <span className="inline-block px-3 py-1 rounded-lg bg-[#8b5cf6]/20 print:bg-gray-100 text-[#8b5cf6] print:text-gray-900 text-xs font-bold uppercase tracking-wide">
+              <div className="text-base font-semibold">
                 {comprobante.tipoComprobante}
-              </span>
-              <div className="text-sm font-mono font-bold mt-1.5">
-                N° {comprobante.numero}
               </div>
-              <div className="text-xs text-[#8e89a3] print:text-gray-600">
-                Fecha: {comprobante.fecha}
-              </div>
+              <div className="text-sm font-mono mt-0.5">N° {comprobante.numero}</div>
+              <div className="text-sm text-suave">Fecha: {comprobante.fecha}</div>
             </div>
           </div>
 
-          {/* Datos del Receptor (Cliente o Proveedor) */}
-          <div className="bg-[#1c1430]/70 print:bg-gray-50 p-3.5 rounded-xl border border-white/10 print:border-gray-200 text-xs space-y-1">
-            <div className="flex justify-between">
-              <span className="text-[#8e89a3] print:text-gray-500">
-                {comprobante.rolContraparte || 'Cliente'}:
+          {/* Cliente o proveedor */}
+          <div className="bg-campo p-3.5 rounded-xl text-sm space-y-1.5">
+            <div className="flex justify-between gap-3">
+              <span className="text-suave">
+                {comprobante.rolContraparte || 'Cliente'}
               </span>
-              <span className="font-semibold">{comprobante.nombreContraparte}</span>
+              <span className="font-medium text-right">
+                {comprobante.nombreContraparte}
+              </span>
             </div>
             {comprobante.documentoContraparte && (
-              <div className="flex justify-between">
-                <span className="text-[#8e89a3] print:text-gray-500">DNI / CUIT:</span>
+              <div className="flex justify-between gap-3">
+                <span className="text-suave">DNI / CUIT</span>
                 <span>{comprobante.documentoContraparte}</span>
               </div>
             )}
             {comprobante.medioPago && (
-              <div className="flex justify-between">
-                <span className="text-[#8e89a3] print:text-gray-500">Forma de Pago:</span>
-                <span className="font-medium text-[#34d399] print:text-gray-900">
-                  {comprobante.medioPago}
-                </span>
+              <div className="flex justify-between gap-3">
+                <span className="text-suave">Forma de pago</span>
+                <span className="font-medium">{comprobante.medioPago}</span>
               </div>
             )}
             {comprobante.comprobanteAsociado && (
-              <div className="flex justify-between">
-                <span className="text-[#8e89a3] print:text-gray-500">Comprobante Asociado:</span>
+              <div className="flex justify-between gap-3">
+                <span className="text-suave">Comprobante asociado</span>
                 <span className="font-mono">{comprobante.comprobanteAsociado}</span>
               </div>
             )}
           </div>
 
-          {/* Detalle de conceptos / ítems */}
+          {/* Detalle */}
           <div>
-            <div className="text-[11px] uppercase tracking-wider text-[#8e89a3] print:text-gray-500 font-semibold mb-2">
-              Detalle de la Operación
-            </div>
-            <div className="border border-white/10 print:border-gray-200 rounded-xl divide-y divide-white/10 print:divide-gray-200">
+            <div className="text-sm font-medium text-suave mb-2">Detalle</div>
+            <div className="border border-linea rounded-xl divide-y divide-linea">
               {(comprobante.lineas || []).map((linea, i) => (
-                <div key={i} className="p-3 flex justify-between items-center text-xs gap-3">
+                <div
+                  key={i}
+                  className="p-3 flex justify-between items-center text-sm gap-3"
+                >
                   <div>
                     <div className="font-medium">{linea.descripcion}</div>
                     {linea.detalle && (
-                      <div className="text-[#8e89a3] print:text-gray-500 text-[11px]">
-                        {linea.detalle}
-                      </div>
+                      <div className="text-suave text-xs mt-0.5">{linea.detalle}</div>
                     )}
                   </div>
                   <div className="font-semibold whitespace-nowrap">
@@ -134,25 +120,23 @@ export const ModalComprobante = ({ comprobante, alCerrar }) => {
             </div>
           </div>
 
-          {/* Resumen de Totales */}
-          <div className="border-t border-white/10 print:border-gray-300 pt-3 space-y-1.5 text-xs">
+          {/* Totales */}
+          <div className="border-t border-linea pt-3 space-y-1.5 text-sm">
             {comprobante.subtotal !== undefined && (
-              <div className="flex justify-between text-[#8e89a3] print:text-gray-600">
+              <div className="flex justify-between text-suave">
                 <span>Subtotal</span>
                 <span>{formatearMoneda(comprobante.subtotal)}</span>
               </div>
             )}
             {comprobante.descuentoPermuta > 0 && (
-              <div className="flex justify-between text-amber-400 print:text-gray-700">
-                <span>Toma Equipo en Permuta</span>
+              <div className="flex justify-between text-alerta">
+                <span>Equipo recibido en permuta</span>
                 <span>- {formatearMoneda(comprobante.descuentoPermuta)}</span>
               </div>
             )}
-            <div className="flex justify-between items-center text-base font-bold pt-1">
-              <span>TOTAL</span>
-              <span className="text-[#34d399] print:text-gray-900">
-                {formatearMoneda(comprobante.total)}
-              </span>
+            <div className="flex justify-between items-center text-lg font-bold pt-1">
+              <span>Total</span>
+              <span className="text-positivo">{formatearMoneda(comprobante.total)}</span>
             </div>
           </div>
         </div>

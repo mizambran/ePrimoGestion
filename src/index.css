@@ -1,22 +1,61 @@
 /* ============================================================================
  * ARCHIVO: src/index.css
- * DESCRIPCIÓN: Estilos globales, variables de tema oscuro minimalista y clases
- * utilitarias para mantener coherencia visual mobile-first en toda la app.
+ * DESCRIPCIÓN: Estilos globales. Los colores se definen UNA sola vez como
+ * variables (tema oscuro por defecto y tema claro). Todo el sistema usa
+ * clases como bg-tarjeta, text-suave, border-linea, text-positivo, etc.
+ * Para cambiar la paleta basta con tocar los valores de este archivo.
  * ============================================================================ */
 @import "tailwindcss";
 
-:root {
-  --bg: #0c0814;
-  --surface: #140e22;
-  --surface-2: #1c1430;
-  --purple: #8b5cf6;
-  --purple-soft: rgba(139, 92, 246, 0.14);
-  --text: #f4f4f6;
-  --muted: #8e89a3;
-  --line: rgba(255, 255, 255, 0.08);
-  --green: #34d399;
-  --amber: #fbbf24;
-  --red: #f87171;
+/* ---------- TEMA OSCURO (por defecto) ---------- */
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --fondo: #0f1115;
+  --tarjeta: #171a21;
+  --campo: #0f1115;
+  --linea: #272c35;
+  --texto: #e8eaee;
+  --suave: #8b93a1;
+  --marca: #7c93f5;
+  --sobre-marca: #0c1226;
+  --marca-suave: rgba(124, 147, 245, 0.14);
+  --positivo: #4cc38a;
+  --negativo: #f07178;
+  --alerta: #e3b341;
+}
+
+/* ---------- TEMA CLARO ---------- */
+[data-theme='light'] {
+  color-scheme: light;
+  --fondo: #f5f6f8;
+  --tarjeta: #ffffff;
+  --campo: #f1f3f6;
+  --linea: #e2e5ea;
+  --texto: #15181e;
+  --suave: #667085;
+  --marca: #4258d8;
+  --sobre-marca: #ffffff;
+  --marca-suave: rgba(66, 88, 216, 0.1);
+  --positivo: #15803d;
+  --negativo: #b91c1c;
+  --alerta: #a16207;
+}
+
+/* Expone las variables como utilidades de Tailwind (bg-fondo, text-suave...) */
+@theme inline {
+  --color-fondo: var(--fondo);
+  --color-tarjeta: var(--tarjeta);
+  --color-campo: var(--campo);
+  --color-linea: var(--linea);
+  --color-texto: var(--texto);
+  --color-suave: var(--suave);
+  --color-marca: var(--marca);
+  --color-sobre-marca: var(--sobre-marca);
+  --color-marca-suave: var(--marca-suave);
+  --color-positivo: var(--positivo);
+  --color-negativo: var(--negativo);
+  --color-alerta: var(--alerta);
 }
 
 * {
@@ -25,35 +64,130 @@
 }
 
 body {
-  background-color: var(--bg);
-  color: var(--text);
+  background-color: var(--fondo);
+  color: var(--texto);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   margin: 0;
   padding: 64px 0 88px;
   min-height: 100vh;
+  transition: background-color 0.2s, color 0.2s;
 }
 
-/* Scrollbar discreta en paneles deslizables y tablas */
+/* Foco visible para quien navega con teclado */
+:focus-visible {
+  outline: 2px solid var(--marca);
+  outline-offset: 2px;
+}
+
+/* Scrollbar discreta */
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(139, 92, 246, 0.35);
+  background: var(--linea);
   border-radius: 999px;
 }
 
-/* Estilos de impresión limpios para Facturas, Notas de Crédito, Recibos y OP */
+/* ---------- Componentes reutilizables (los usaremos en las próximas etapas) ---------- */
+@layer components {
+  .tarjeta {
+    @apply bg-tarjeta border border-linea rounded-2xl;
+  }
+  .campo {
+    @apply w-full bg-campo border border-linea rounded-xl px-3.5 py-2.5 text-sm text-texto outline-none placeholder:text-suave focus:border-marca;
+  }
+  .etiqueta {
+    @apply block text-sm text-suave mb-1.5;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition cursor-pointer;
+  }
+  .btn-primario {
+    @apply bg-marca text-sobre-marca hover:opacity-90;
+  }
+  .btn-suave {
+    @apply bg-campo text-texto border border-linea hover:border-suave;
+  }
+}
+
+/* ---------- Animaciones de apertura de paneles ---------- */
+@keyframes aparecer {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes subir {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.animate-fadeIn {
+  animation: aparecer 0.18s ease-out;
+}
+.animate-subir {
+  animation: subir 0.22s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-fadeIn,
+  .animate-subir {
+    animation: none;
+  }
+}
+
+/* ---------- Impresión de comprobantes (siempre en blanco y negro sobre papel) ---------- */
 @media print {
+  :root,
+  [data-theme] {
+    --fondo: #ffffff;
+    --tarjeta: #ffffff;
+    --campo: #f3f4f6;
+    --linea: #d1d5db;
+    --texto: #111827;
+    --suave: #4b5563;
+    --marca: #111827;
+    --positivo: #111827;
+    --negativo: #111827;
+    --alerta: #111827;
+  }
   body {
     background: #ffffff !important;
-    color: #111827 !important;
     padding: 0 !important;
   }
   .no-print {
     display: none !important;
+  }
+  /* Si hay un comprobante abierto, se imprime solamente ese comprobante */
+  body:has(.zona-impresion) * {
+    visibility: hidden;
+  }
+  body:has(.zona-impresion) .zona-impresion,
+  body:has(.zona-impresion) .zona-impresion * {
+    visibility: visible;
+  }
+  .zona-impresion {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    padding: 0;
+    background: transparent;
+  }
+  .zona-impresion > div {
+    max-height: none;
+    overflow: visible;
+    box-shadow: none;
+    border: none;
   }
 }
